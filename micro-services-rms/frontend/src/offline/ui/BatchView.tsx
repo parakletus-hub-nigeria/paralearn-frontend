@@ -123,13 +123,21 @@ async function copyText(text: string): Promise<boolean> {
 function SyncStatus({ batch, onSignInNeeded }: { batch: BatchRecord; onSignInNeeded: () => void }) {
   const online = useOnline();
   const s = batch.sync;
+  // A double-click must not send twice: ignore clicks while a send runs or within 3 s of the last one
+  const [sending, setSending] = useState(false);
+  const lastSend = useRef(0);
   const send = async () => {
+    if (sending || Date.now() - lastSend.current < 3000) return;
+    lastSend.current = Date.now();
+    setSending(true);
     try {
       await syncBatch(batch.id);
       toast.success("Scores sent to ParaLearn.");
     } catch (err) {
       if (err instanceof K12Error && err.needsSignIn) onSignInNeeded();
       toast.error(err instanceof Error ? err.message : "Sync failed.");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -174,7 +182,7 @@ function SyncStatus({ batch, onSignInNeeded }: { batch: BatchRecord; onSignInNee
           {canAct && (
             <>
               {" "}
-              <button type="button" className="rms-link" onClick={signIn ? onSignInNeeded : send}>
+              <button type="button" className="rms-link" onClick={signIn ? onSignInNeeded : send} disabled={!signIn && sending}>
                 {signIn ? "Sign in" : s.status === "synced" ? "Send again" : "Send now"}
               </button>
             </>
@@ -198,7 +206,7 @@ function CardSummary({ student, onDownload }: { student: StudentResult; onDownlo
         <div>
           <dt>Position</dt>
           <dd className="rms-num">
-            {ordinal(student.position)} of {student.classSize}
+            {student.position ? `${ordinal(student.position)} of ${student.classSize}` : "Not ranked"}
           </dd>
         </div>
         <div>
@@ -289,7 +297,7 @@ function CardPreview({
         <div className="rms-preview-who">
           <strong>{student.name}</strong>
           <span className="rms-num">
-            {student.className} · {ordinal(student.position)} of {student.classSize}
+            {student.className} · {student.position ? `${ordinal(student.position)} of ${student.classSize}` : "Not ranked"}
           </span>
           <button type="button" className="rms-link rms-preview-back" onClick={onBackToList}>
             Back to the class list
@@ -339,7 +347,8 @@ export default function BatchView({
   onBack: () => void;
   onSignInNeeded: () => void;
 }) {
-  const batch = useLiveQuery(() => getAccountBatch(batchId, ownerKey), [batchId, ownerKey]);
+  // null = not on this laptop for this account; undefined = still loading
+  const batch = useLiveQuery(async () => (await getAccountBatch(batchId, ownerKey)) ?? null, [batchId, ownerKey]);
   const [classes, setClasses] = useState<ClassResult[] | null>(null);
   const booklets = useLiveQuery(async () => {
     if (!(await getAccountBatch(batchId, ownerKey))) return [];
@@ -361,7 +370,7 @@ export default function BatchView({
   }, [batchId, ownerKey]);
 
   const cls = classes?.[classIdx] ?? null;
-  const sorted = useMemo(() => (cls ? [...cls.students].sort((a, b) => a.position - b.position || a.row - b.row) : []), [cls]);
+  const sorted = useMemo(() => (cls ? [...cls.students].sort((a, b) => (a.position || Infinity) - (b.position || Infinity) || a.row - b.row) : []), [cls]);
   const student = cls?.students.find((s) => s.id === studentId) || sorted[0] || null;
   const schoolAverage = useMemo(() => {
     const all = (classes || []).flatMap((c) => c.students.filter((s) => s.subjects.length).map((s) => s.average));
@@ -430,7 +439,7 @@ export default function BatchView({
     setStudentId(null);
   };
 
-  if (batch === undefined || !classes) {
+  if (batch === undefined || (batch && !classes)) {
     return (
       <main className="rms-page" aria-busy>
         {[0, 1, 2, 3].map((i) => (
@@ -729,7 +738,7 @@ export default function BatchView({
                     const selected = s.id === student?.id;
                     return (
                       <tr key={s.id} onClick={() => pick(s.id)} aria-selected={selected}>
-                        <td className="rms-num rms-ledger-pos">{ordinal(s.position)}</td>
+                        <td className="rms-num rms-ledger-pos" title={s.position ? undefined : "Not ranked: no scores entered"}>{s.position ? ordinal(s.position) : "-"}</td>
                         <td>
                           <button
                             type="button"

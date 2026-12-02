@@ -31,6 +31,9 @@ export function downloadBlob(blob: Blob, fileName: string) {
 /** True on Android Chrome / mobile browsers that can hand an Excel file straight to WhatsApp */
 export function canShareFiles(): boolean {
   if (typeof navigator === "undefined" || typeof File === "undefined" || typeof navigator.canShare !== "function") return false;
+  // Sharing to WhatsApp is a phone and tablet habit; desktop Chrome on Windows can share files too,
+  // but there a download is what the admin expects
+  if (typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches) return false;
   try {
     return navigator.canShare({
       files: [new File(["x"], "sheet.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })],
@@ -79,3 +82,17 @@ export const timeAgo = (iso: string) => {
   if (hours < 24) return `${hours} h ago`;
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 };
+
+/**
+ * A screen with unsaved work registers a question to ask before the app moves to another screen
+ * (sidebar, links, the browser's Back button). Only one screen edits at a time, so one slot is enough.
+ */
+let leaveQuestion: (() => string | null) | null = null;
+export function setLeaveGuard(ask: (() => string | null) | null) {
+  leaveQuestion = ask;
+}
+/** True if it's fine to leave the current screen (nothing unsaved, or the user agreed) */
+export function confirmLeave(): boolean {
+  const question = leaveQuestion?.();
+  return !question || window.confirm(question);
+}

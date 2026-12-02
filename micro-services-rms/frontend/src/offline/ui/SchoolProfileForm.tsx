@@ -6,6 +6,7 @@ import { Check, ImagePlus, Info, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { saveProfile, type SchoolProfile } from "../storage/db";
 import { imageToPngBytes } from "./logo";
+import { setLeaveGuard } from "./util";
 import { DEFAULT_SCHOOL_COLOUR, SCHOOL_COLOUR_PRESETS, cardColours } from "../pdf/schoolColour";
 import "./rms-forms.css";
 
@@ -172,7 +173,12 @@ export default function SchoolProfileForm({
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    // Moving to another screen inside the app asks too, instead of dropping the changes
+    setLeaveGuard(() => (savingRef.current ? null : "Your school profile has changes that aren't saved. Leave without saving them?"));
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      setLeaveGuard(null);
+    };
   }, [dirty]);
 
   const logoUrl = useMemo(

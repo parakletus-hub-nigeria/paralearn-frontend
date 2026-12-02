@@ -32,6 +32,7 @@ function readSheets(buffer: ArrayBuffer, fileName?: string) {
     : XLSX.read(new Uint8Array(buffer), { type: "array", cellDates: false });
   return wb.SheetNames.map((name) => ({
     name: isCsv ? fileName || name : name,
+    fileName,
     rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, blankrows: true, defval: null }) as unknown[][],
   }));
 }

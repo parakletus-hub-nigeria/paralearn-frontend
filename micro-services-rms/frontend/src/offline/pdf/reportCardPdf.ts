@@ -102,6 +102,13 @@ export const UNICODE_FONT_URLS = [
 ] as const;
 
 type Fontkit = Parameters<PDFDocument["registerFontkit"]>[0];
+
+/**
+ * Noto Sans is cut down to the letters used, and its "ccmp" step is off: that step splits letters
+ * like ụ into u plus a dot, which draws the same but makes copied or searched text come out with
+ * dots under the wrong letters. Noto has every Yoruba and Igbo letter whole, so nothing is lost.
+ */
+const NOTO_OPTIONS = { subset: true, features: { ccmp: false } };
 interface UnicodeFontFiles {
   fontkit: Fontkit;
   regular: Uint8Array;
@@ -328,7 +335,7 @@ function drawCard(page: PDFPage, fonts: Fonts, logo: PDFImage | null, student: S
   const facts: Array<[string, string, string | null, boolean]> = [
     ["AVERAGE", `${student.average.toFixed(1)}%`, null, true],
     ["OVERALL GRADE", student.grade, band ? band.remark : null, true],
-    ["POSITION IN CLASS", `${ordinal(student.position)} of ${student.classSize}`, null, true],
+    ["POSITION IN CLASS", student.position ? `${ordinal(student.position)} of ${student.classSize}` : "Not ranked", null, true],
     ["TOTAL SCORE", `${fmt(student.totalScore)} / ${student.totalObtainable}`, `${student.subjects.length} ${student.subjects.length === 1 ? "subject" : "subjects"}`, false],
     ["CLASS AVERAGE", `${cls.classAverage.toFixed(1)}%`, null, false],
   ];
@@ -569,9 +576,9 @@ export async function buildReportCardsPdf(
     if (files) {
       doc.registerFontkit(files.fontkit);
       const [regular, bold, italic] = await Promise.all([
-        doc.embedFont(files.regular, { subset: true }),
-        doc.embedFont(files.bold, { subset: true }),
-        doc.embedFont(files.italic, { subset: true }),
+        doc.embedFont(files.regular, NOTO_OPTIONS),
+        doc.embedFont(files.bold, NOTO_OPTIONS),
+        doc.embedFont(files.italic, NOTO_OPTIONS),
       ]);
       unicodeFor.set(fonts.regular, regular);
       unicodeFor.set(fonts.bold, bold);

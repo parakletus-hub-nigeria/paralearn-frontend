@@ -3,10 +3,17 @@
 import React, { useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, FileSpreadsheet, Loader2, UploadCloud, X } from "lucide-react";
 import { processWorkbookFiles } from "../workers/client";
-import { saveBatch, type BatchRecord, type K12Session } from "../storage/db";
+import { accountKey, deleteBatch, getAccountBatches, getClassResults, getRoster, saveBatch, type BatchRecord, type K12Session } from "../storage/db";
+import { subjectKey } from "../engine/parseWorkbook";
+import type { ClassResult } from "../engine/types";
+import { cancelGeneration } from "./generation";
+import { ConfirmDialog } from "./WorkspaceShell";
 import type { SheetIssue } from "../engine/types";
-import { TERMS, currentSession, plural } from "./util";
+import { TERMS, currentSession, plural, timeAgo } from "./util";
 import IssueList from "./IssueList";
+
+/** Fired when a batch is saved, so its scores are sent to ParaLearn at once (OfflineResultsApp listens) */
+export const BATCH_SAVED_EVENT = "rms:batch-saved";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 
@@ -99,6 +106,38 @@ export default function NewBatch({
 
   const totalBytes = files.reduce((a, f) => a + f.size, 0);
 
+  const [pending, setPending] = useState<{
+    batch: Omit<BatchRecord, "ownerKey">;
+    classes: ClassResult[];
+    earlier: BatchRecord[];
+    /** The new batch has fewer students, classes or subjects than an earlier one: probably only the late sheet */
+    smaller: boolean;
+  } | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const finishPending = async (replace: boolean) => {
+    if (!pending) return;
+    setReplacing(true);
+    try {
+      if (replace) {
+        const ownerKey = accountKey(activeSession);
+        for (const old of pending.earlier) {
+          cancelGeneration(old.id);
+          await deleteBatch(old.id, ownerKey);
+        }
+      }
+      await saveBatch(pending.batch, pending.classes, activeSession);
+      window.dispatchEvent(new Event(BATCH_SAVED_EVENT));
+      setPending(null);
+      setFiles([]);
+      onCreated(pending.batch.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save this batch.");
+      setPending(null);
+    } finally {
+      setReplacing(false);
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!files.length) {
@@ -117,6 +156,22 @@ export default function NewBatch({
         setBlocking(results.issues);
         return;
       }
+      // A subject on the school's ParaLearn list with no scores in any class: usually a teacher who
+      // hasn't sent their sheet yet (one file per subject leaves no other trace)
+      const roster = await getRoster(accountKey(activeSession)).catch(() => null);
+      if (roster?.subjects?.length) {
+        const received = new Set(
+          results.classes.flatMap((c) => c.students.flatMap((st) => st.subjects.map((sub) => subjectKey(sub.subject))))
+        );
+        const missing = roster.subjects.filter((sub) => !received.has(subjectKey(sub)));
+        if (missing.length) {
+          results.issues.push({
+            level: "warning",
+            sheet: "All sheets",
+            message: `No scores yet for ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} on your ParaLearn subject list. If a teacher hasn't sent their sheet, open all the sheets again when it arrives; the app will offer to replace this batch.`,
+          });
+        }
+      }
       const batchName =
         files.length === 1 ? files[0].name : `${files[0].name.replace(/\.(xlsx|xls|csv)$/i, "")} + ${plural(files.length - 1, "more sheet")}`;
       const batch: Omit<BatchRecord, "ownerKey"> = {
@@ -131,7 +186,23 @@ export default function NewBatch({
         generatedClasses: [],
         sync: { status: "pending" },
       };
+      // A batch for the same term already on this laptop is usually an earlier, incomplete one (a
+      // teacher's sheet came late). Ask before saving, so both aren't sent to ParaLearn.
+      const ownerKey = accountKey(activeSession);
+      const earlier = (await getAccountBatches(ownerKey)).filter((b) => b.term === batch.term && b.session === batch.session);
+      if (earlier.length) {
+        const subjectCount = (classes: ClassResult[]) => classes.reduce((n, c) => n + c.subjects.length, 0);
+        const newSubjects = subjectCount(results.classes);
+        let smaller = false;
+        for (const b of earlier) {
+          if (b.totalStudents > batch.totalStudents || b.classNames.length > batch.classNames.length) smaller = true;
+          else if (subjectCount(await getClassResults(b.id, ownerKey)) > newSubjects) smaller = true;
+        }
+        setPending({ batch, classes: results.classes, earlier, smaller });
+        return;
+      }
       await saveBatch(batch, results.classes, activeSession);
+      window.dispatchEvent(new Event(BATCH_SAVED_EVENT));
       setFiles([]);
       onCreated(batch.id);
     } catch (err) {
@@ -301,6 +372,41 @@ export default function NewBatch({
           </p>
         </div>
       </details>
+      <ConfirmDialog
+        open={!!pending}
+        title={pending ? `Replace the earlier ${pending.batch.term} ${pending.batch.session} batch?` : ""}
+        confirmLabel="Replace it"
+        busy={replacing}
+        onConfirm={() => finishPending(true)}
+        secondaryLabel="Keep both"
+        onSecondary={() => finishPending(false)}
+        onCancel={() => setPending(null)}
+      >
+        <p>This laptop already has {pending && pending.earlier.length === 1 ? "a batch" : "batches"} for this term:</p>
+        <ul className="rms-confirm-list">
+          {pending?.earlier.map((b) => (
+            <li key={b.id}>
+              <strong>{b.fileName}</strong>, {plural(b.totalStudents, "student")}, opened {timeAgo(b.createdAt)}
+              {b.sync.status === "synced" ? ", sent to ParaLearn" : ", not sent yet"}
+            </li>
+          ))}
+        </ul>
+        {pending?.smaller && (
+            <p className="rms-confirm-note is-warn">
+              The new batch has less in it than the earlier one ({plural(pending.batch.totalStudents, "student")} in{" "}
+              {plural(pending.batch.classNames.length, "class", "classes")}). Replacing would lose the rest. To add a late sheet, choose
+              Cancel and open it together with all the other sheets.
+            </p>
+          )}
+        <p>
+          {pending?.earlier.some((b) => b.sync.status === "synced")
+            ? "If you opened every sheet again with the late ones added, replace it: the new batch has everything and is sent to ParaLearn too."
+            : "If you opened every sheet again with the late ones added, replace it: the new batch has everything, and only it is sent to ParaLearn."}{" "}
+          {pending?.earlier.some((b) => b.sync.status !== "synced")
+            ? "Keeping both sends both, the newer one last."
+            : "Keeping both leaves the earlier one as it is."}
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }

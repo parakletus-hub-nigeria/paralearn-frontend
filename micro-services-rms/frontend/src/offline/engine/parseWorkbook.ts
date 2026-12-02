@@ -31,6 +31,8 @@ export interface SheetRows {
   rows: unknown[][];
   /** Line in the original file for each row, when rows were rearranged (CSV template) */
   rowNumbers?: number[];
+  /** The file this tab came from, when several files are opened together */
+  fileName?: string;
 }
 
 const TEACHER_SHEET = /^teacher('?s)?\s*data$/i;
@@ -279,7 +281,8 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
   const rows = sheet.rows;
   if (rows.length < 2) return null;
   const meta = rows[0] || [];
-  if (!/^class$/i.test(cellText(meta[0])) || !/^subject$/i.test(cellText(meta[2]))) return null;
+  // Teachers sometimes type "Class:" or "Subject :"; the row still identifies a teacher score sheet
+  if (!/^class\s*:?$/i.test(cellText(meta[0])) || !/^subject\s*:?$/i.test(cellText(meta[2]))) return null;
   const className = cellText(meta[1]).replace(/\s+/g, " ");
   const subjectName = cellText(meta[3]).replace(/\s+/g, " ");
   if (!className || !subjectName) return null;
@@ -301,6 +304,17 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
     scoreCols.push({ col: c, key });
   });
   if (!scoreCols.length) return null;
+
+  // What each column is out of: from the header ("1st CA (20)", "Exam /60", "out of 60"), or, for the
+  // app's own sheets with 1st CA, 2nd CA and Exam only, the template's 20 / 20 / 60
+  const maxFor = new Map<string, number>();
+  const defaults: Record<string, number> = { CA1: 20, CA2: 20, EXAM: 60 };
+  const useDefaults = scoreCols.every(({ key }) => key in defaults);
+  for (const { col, key } of scoreCols) {
+    const explicit = /(?:\(|\/|out of\s*)(\d{1,3})\)?\s*$/i.exec(header[col]);
+    if (explicit) maxFor.set(key, Number(explicit[1]));
+    else if (useDefaults) maxFor.set(key, defaults[key]);
+  }
 
   const label = `${className} (${subjectName})`;
   const students: ParsedStudent[] = [];
@@ -328,6 +342,11 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
         issues.push({ level: "warning", sheet: label, row: excelRow, message: `${name}: negative score ${v} in ${subjectName}; treated as 0.` });
         v = 0;
       }
+      const max = maxFor.get(key);
+      if (max !== undefined && v > max) {
+        const colLabel = components.find((comp) => comp.key === key)?.label || key;
+        issues.push({ level: "warning", sheet: label, row: excelRow, message: `${name}: ${v} in ${subjectName} ${colLabel} is more than the ${max} it's out of. Check the score.` });
+      }
       parts[key] = v;
     }
     const total = Object.values(parts).reduce((a, b) => a + b, 0);
@@ -350,38 +369,346 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
   return { name: className, subjects: [{ name: subjectName, components }], students };
 }
 
-/** Combines multiple subject sheets (or files) belonging to the same class into one ParsedClass */
-function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass) {
-  const key = incoming.name.trim().toLowerCase().replace(/\s+/g, " ");
-  const existing = classes.find((c) => c.name.trim().toLowerCase().replace(/\s+/g, " ") === key);
+/** Class names that differ only by spaces, dashes or dots ("JSS1A", "JSS 1A", "JSS-1A") are one class */
+const classMergeKey = (name: string) => name.trim().toLowerCase().replace(/[\s\-_.]+/g, "");
+
+/** Admission numbers compared without spaces, case or the leading zeros Excel drops ("007" = "7") */
+const admissionKey = (adm: string | null) => (adm ? adm.trim().toUpperCase().replace(/\s+/g, "").replace(/^0+(?=\d)/, "") : "");
+
+/** Common short names teachers type for the same subject */
+const SUBJECT_ALIASES: Record<string, string> = {
+  maths: "mathematics",
+  math: "mathematics",
+  "general mathematics": "mathematics",
+  "further maths": "further mathematics",
+  english: "english language",
+  eng: "english language",
+  "english lang": "english language",
+  agric: "agricultural science",
+  "agric science": "agricultural science",
+  crs: "christian religious studies",
+  "c r s": "christian religious studies",
+  crk: "christian religious studies",
+  irs: "islamic religious studies",
+  "i r s": "islamic religious studies",
+  irk: "islamic religious studies",
+  phe: "physical and health education",
+  "p h e": "physical and health education",
+  "basic tech": "basic technology",
+  "basic sci": "basic science",
+  cca: "cultural and creative arts",
+  "c c a": "cultural and creative arts",
+};
+export const subjectKey = (name: string) => {
+  const k = normalizeName(name);
+  return SUBJECT_ALIASES[k] || k;
+};
+
+/** State shared while merging every sheet of every file: where each score came from, and conflicts */
+interface MergeContext {
+  issues: SheetIssue[];
+  sources: WeakMap<ParsedStudent, Map<string, { value: number; source: string }>>;
+  conflicts: Map<string, { className: string; subject: string; first: string; second: string; names: string[] }>;
+  /** Teacher subject sheets: which students each returned sheet listed, per class and subject */
+  sheetRosters: Map<ParsedClass, Map<string, { source: string; students: Set<ParsedStudent> }>>;
+  /** How often each spelling of a class or subject name was used, so the most common one is shown */
+  classSpellings: Map<ParsedClass, Map<string, number>>;
+  subjectSpellings: Map<ParsedClass, Map<string, Map<string, number>>>;
+  /** The first file each spelling came from, to say where a combined spelling was found */
+  spellingSource: Map<ParsedClass, Map<string, string>>;
+}
+
+const newMergeContext = (issues: SheetIssue[]): MergeContext => ({
+  issues,
+  sources: new WeakMap(),
+  conflicts: new Map(),
+  sheetRosters: new Map(),
+  classSpellings: new Map(),
+  subjectSpellings: new Map(),
+  spellingSource: new Map(),
+});
+
+const vote = (map: Map<string, number>, spelling: string) => map.set(spelling, (map.get(spelling) || 0) + 1);
+/** The most used spelling; on a tie, the full standard name ("English Language" over "English"), then the longer one */
+const mostCommon = (map: Map<string, number>, standard?: string) =>
+  [...map].sort(
+    (a, b) =>
+      b[1] - a[1] ||
+      Number(standard !== undefined && normalizeName(b[0]) === standard) - Number(standard !== undefined && normalizeName(a[0]) === standard) ||
+      b[0].length - a[0].length
+  )[0]?.[0];
+
+function voteSpellings(ctx: MergeContext, cls: ParsedClass, className: string, subjects: SubjectColumns[], source: string) {
+  const c = ctx.classSpellings.get(cls) || new Map<string, number>();
+  vote(c, className);
+  ctx.classSpellings.set(cls, c);
+  const where = ctx.spellingSource.get(cls) || new Map<string, string>();
+  if (!where.has(`class|${className}`)) where.set(`class|${className}`, source);
+  for (const sub of subjects) if (!where.has(`subject|${sub.name}`)) where.set(`subject|${sub.name}`, source);
+  ctx.spellingSource.set(cls, where);
+  const bySubject = ctx.subjectSpellings.get(cls) || new Map<string, Map<string, number>>();
+  for (const sub of subjects) {
+    const k = subjectKey(sub.name);
+    const m = bySubject.get(k) || new Map<string, number>();
+    vote(m, sub.name);
+    bySubject.set(k, m);
+  }
+  ctx.subjectSpellings.set(cls, bySubject);
+}
+
+function noteSheetRoster(ctx: MergeContext, cls: ParsedClass, subject: string, source: string, student: ParsedStudent) {
+  const bySubject = ctx.sheetRosters.get(cls) || new Map();
+  const entry = bySubject.get(subject) || { source, students: new Set<ParsedStudent>() };
+  entry.students.add(student);
+  bySubject.set(subject, entry);
+  ctx.sheetRosters.set(cls, bySubject);
+}
+
+function recordSources(ctx: MergeContext, student: ParsedStudent, source: string) {
+  const map = ctx.sources.get(student) || new Map();
+  for (const [subject, parts] of Object.entries(student.scores))
+    for (const [comp, value] of Object.entries(parts)) map.set(`${subjectKey(subject)}|${comp}`, { value, source });
+  ctx.sources.set(student, map);
+}
+
+/**
+ * Combines sheets (or files) belonging to the same class into one ParsedClass, as when teachers
+ * return one score sheet per subject. Students are matched by admission number when both sides
+ * have one, otherwise by name; students who share a name are paired in order, with a warning.
+ * A score given differently in two files is reported (the later file's score is used).
+ */
+function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass, ctx: MergeContext, source: string, fromSubjectSheet = false) {
+  const existing = classes.find((c) => classMergeKey(c.name) === classMergeKey(incoming.name));
   if (!existing) {
     classes.push(incoming);
+    voteSpellings(ctx, incoming, incoming.name, incoming.subjects, source);
+    for (const st of incoming.students) {
+      recordSources(ctx, st, source);
+      if (fromSubjectSheet) for (const sub of incoming.subjects) noteSheetRoster(ctx, incoming, sub.name, source, st);
+    }
     return;
   }
+  voteSpellings(ctx, existing, incoming.name, incoming.subjects, source);
+
+  const subjectNameFor = new Map<string, string>();
   for (const sub of incoming.subjects) {
-    const match = existing.subjects.find((s) => s.name.toLowerCase() === sub.name.toLowerCase());
+    const match = existing.subjects.find((s) => subjectKey(s.name) === subjectKey(sub.name));
     if (!match) {
       existing.subjects.push(sub);
-    } else {
-      for (const comp of sub.components) {
-        if (!match.components.some((c) => c.key === comp.key)) match.components.push(comp);
+      subjectNameFor.set(sub.name, sub.name);
+      continue;
+    }
+    subjectNameFor.set(sub.name, match.name);
+    for (const comp of sub.components) {
+      if (!match.components.some((c) => c.key === comp.key)) match.components.push(comp);
+    }
+
+  }
+
+  const byAdmission = new Map<string, ParsedStudent>();
+  const byName = new Map<string, ParsedStudent[]>();
+  for (const st of existing.students) {
+    const ak = admissionKey(st.admissionNo);
+    if (ak && !byAdmission.has(ak)) byAdmission.set(ak, st);
+    const nk = normalizeName(st.name);
+    byName.set(nk, [...(byName.get(nk) || []), st]);
+  }
+  const used = new Set<ParsedStudent>();
+  const pairedByOrder = new Set<string>();
+  const added: string[] = [];
+  const renamed: string[] = [];
+
+  for (const st of incoming.students) {
+    const ak = admissionKey(st.admissionNo);
+    const nk = normalizeName(st.name);
+    let target = ak ? byAdmission.get(ak) : undefined;
+    if (target && normalizeName(target.name) !== nk) renamed.push(`${st.name} (as ${target.name})`);
+    if (!target) {
+      // Same name, and no admission number saying they're different people
+      const sameName = byName.get(nk) || [];
+      target = sameName.find((c) => !used.has(c) && (!ak || !c.admissionNo || admissionKey(c.admissionNo) === ak));
+      if (target && sameName.length > 1 && !ak) pairedByOrder.add(st.name);
+    }
+    if (!target) {
+      existing.students.push(st);
+      recordSources(ctx, st, source);
+      if (ak) byAdmission.set(ak, st);
+      byName.set(nk, [...(byName.get(nk) || []), st]);
+      used.add(st);
+      if (fromSubjectSheet) {
+        added.push(st.name);
+        for (const sub of incoming.subjects) noteSheetRoster(ctx, existing, subjectNameFor.get(sub.name) || sub.name, source, st);
+      }
+      continue;
+    }
+    used.add(target);
+    if (fromSubjectSheet) for (const sub of incoming.subjects) noteSheetRoster(ctx, existing, subjectNameFor.get(sub.name) || sub.name, source, target);
+    if (!target.admissionNo && st.admissionNo) target.admissionNo = st.admissionNo;
+    const known = ctx.sources.get(target) || new Map<string, { value: number; source: string }>();
+    for (const [subName, parts] of Object.entries(st.scores)) {
+      const canonical =
+        subjectNameFor.get(subName) || existing.subjects.find((s) => subjectKey(s.name) === subjectKey(subName))?.name || subName;
+      const merged = { ...(target.scores[canonical] || {}) };
+      for (const [comp, value] of Object.entries(parts)) {
+        const sk = `${subjectKey(canonical)}|${comp}`;
+        const prev = known.get(sk);
+        if (prev && prev.value !== value) {
+          const key = `${existing.name}|${canonical}|${prev.source}|${source}`;
+          const entry = ctx.conflicts.get(key) || { className: existing.name, subject: canonical, first: prev.source, second: source, names: [] };
+          if (!entry.names.includes(target.name)) entry.names.push(target.name);
+          ctx.conflicts.set(key, entry);
+        }
+        merged[comp] = value;
+        known.set(sk, { value, source });
+      }
+      target.scores[canonical] = merged;
+    }
+    ctx.sources.set(target, known);
+  }
+
+  if (added.length) {
+    ctx.issues.push({
+      level: "warning",
+      sheet: source,
+      message: `${added.slice(0, 4).join(", ")}${added.length > 4 ? ` and ${added.length - 4} more` : ""} ${added.length === 1 ? "isn't" : "aren't"} on the other ${existing.name} sheets, so ${added.length === 1 ? "was" : "were"} added as new. If it's a spelling difference, correct the name (or add the admission number) and open the sheets again.`,
+    });
+  }
+  if (renamed.length) {
+    ctx.issues.push({
+      level: "warning",
+      sheet: source,
+      message: `Matched by admission number although the name is spelt differently: ${renamed.slice(0, 4).join(", ")}${renamed.length > 4 ? ` and ${renamed.length - 4} more` : ""}.`,
+    });
+  }
+  if (pairedByOrder.size) {
+    const names = [...pairedByOrder];
+    ctx.issues.push({
+      level: "warning",
+      sheet: source,
+      message: `${existing.name} has more than one student called ${names.join(", ")}. Their scores were matched in the order they appear; add admission numbers to the sheets to be sure.`,
+    });
+  }
+}
+
+/** A class's level, for comparing arms: "JSS 1A" -> "jss 1", "SS 2 Science" -> "ss 2" */
+const levelKey = (name: string) => (/^(\D*?\d+)/.exec(name.trim().toLowerCase().replace(/\s+/g, " "))?.[1] || "").trim();
+
+/** After every file is merged: students missing from a returned sheet, and subjects missing for a class */
+function reportGaps(ctx: MergeContext, classes: ParsedClass[]) {
+  if (!ctx.sheetRosters.size) return; // only teacher subject sheets are checked; class sheets list everyone already
+  for (const [cls, bySubject] of ctx.sheetRosters) {
+    for (const [subject, { source, students }] of bySubject) {
+      // A returned sheet whose tab has names but no scores: that subject hasn't been filled in yet
+      if (!cls.students.some((st) => Object.keys(st.scores[subject] || {}).length)) {
+        ctx.issues.push({
+          level: "warning",
+          sheet: source,
+          message: `${cls.name} ${subject}: no scores yet. Its cards will print without ${subject} until a filled ${subject} sheet is added.`,
+        });
+        continue;
+      }
+      const missing = cls.students.filter((st) => !students.has(st)).map((st) => st.name);
+      if (!missing.length) continue;
+      ctx.issues.push({
+        level: "warning",
+        sheet: source,
+        message: `${cls.name} ${subject}: ${missing.slice(0, 4).join(", ")}${missing.length > 4 ? ` and ${missing.length - 4} more` : ""} ${
+          missing.length === 1 ? "isn't" : "aren't"
+        } on this sheet, so ${missing.length === 1 ? "has" : "have"} no ${subject} score.`,
+      });
+    }
+  }
+  // A subject other arms of the same level returned, but this class didn't (a sheet not sent yet)
+  const byLevel = new Map<string, ParsedClass[]>();
+  for (const cls of classes) {
+    const lk = levelKey(cls.name);
+    if (lk) byLevel.set(lk, [...(byLevel.get(lk) || []), cls]);
+  }
+  for (const group of byLevel.values()) {
+    if (group.length < 2) continue;
+    // Only subjects with at least one score count: a blank tab means the sheet hasn't come back
+    const scored = (cls: ParsedClass) =>
+      cls.subjects.filter((sub) => cls.students.some((st) => Object.keys(st.scores[sub.name] || {}).length));
+    const all = new Map<string, string>();
+    for (const cls of group) for (const sub of scored(cls)) if (!all.has(subjectKey(sub.name))) all.set(subjectKey(sub.name), sub.name);
+    for (const cls of group) {
+      const have = new Set(scored(cls).map((sub) => subjectKey(sub.name)));
+      const lacking = [...all].filter(([k]) => !have.has(k)).map(([, name]) => name);
+      if (!lacking.length) continue;
+      ctx.issues.push({
+        level: "warning",
+        sheet: cls.name,
+        message: `${cls.name} has no ${lacking.join(", ")} scores, which other classes at its level have. Its cards will print without ${
+          lacking.length === 1 ? "it" : "them"
+        } until that sheet is added.`,
+      });
+    }
+  }
+}
+
+/**
+ * Gives each combined class and subject its most common spelling ("JSS 1A" over a stray "JSS1A",
+ * "Mathematics" over "Maths"), then says which spellings were combined, in their final words.
+ */
+function settleNames(ctx: MergeContext) {
+  for (const [cls, spellings] of ctx.classSpellings) {
+    const best = mostCommon(spellings);
+    if (best) cls.name = best;
+  }
+  for (const [cls, bySubject] of ctx.subjectSpellings) {
+    for (const [key, spellings] of bySubject) {
+      const best = mostCommon(spellings, key);
+      const sub = cls.subjects.find((x) => subjectKey(x.name) === key);
+      if (!best || !sub || sub.name === best) continue;
+      for (const st of cls.students) {
+        if (st.scores[sub.name]) {
+          st.scores[best] = { ...(st.scores[best] || {}), ...st.scores[sub.name] };
+          delete st.scores[sub.name];
+        }
+      }
+      const roster = ctx.sheetRosters.get(cls);
+      if (roster?.has(sub.name)) {
+        roster.set(best, roster.get(sub.name)!);
+        roster.delete(sub.name);
+      }
+      sub.name = best;
+    }
+  }
+  // Every spelling that lost the vote, said once, with the file it came from
+  for (const [cls, spellings] of ctx.classSpellings) {
+    for (const spelling of spellings.keys()) {
+      if (spelling === cls.name) continue;
+      ctx.issues.push({
+        level: "warning",
+        sheet: ctx.spellingSource.get(cls)?.get(`class|${spelling}`) || cls.name,
+        message: `"${spelling}" was taken as ${cls.name}, the same class.`,
+      });
+    }
+  }
+  for (const [cls, bySubject] of ctx.subjectSpellings) {
+    for (const [key, spellings] of bySubject) {
+      const final = cls.subjects.find((x) => subjectKey(x.name) === key)?.name;
+      for (const spelling of spellings.keys()) {
+        if (!final || spelling === final) continue;
+        ctx.issues.push({
+          level: "warning",
+          sheet: ctx.spellingSource.get(cls)?.get(`subject|${spelling}`) || cls.name,
+          message: `"${spelling}" in ${cls.name} was taken as ${final}, the same subject.`,
+        });
       }
     }
   }
-  const byName = new Map(existing.students.map((st) => [normalizeName(st.name), st]));
-  for (const st of incoming.students) {
-    const norm = normalizeName(st.name);
-    const target = byName.get(norm);
-    if (!target) {
-      existing.students.push(st);
-      byName.set(norm, st);
-    } else {
-      if (!target.admissionNo && st.admissionNo) target.admissionNo = st.admissionNo;
-      for (const [subName, parts] of Object.entries(st.scores)) {
-        const canonical = existing.subjects.find((s) => s.name.toLowerCase() === subName.toLowerCase())?.name || subName;
-        target.scores[canonical] = { ...(target.scores[canonical] || {}), ...parts };
-      }
-    }
+}
+
+/** One warning per class, subject and pair of files whose scores disagree */
+function reportConflicts(ctx: MergeContext) {
+  for (const c of ctx.conflicts.values()) {
+    const sample = c.names.slice(0, 3).join(", ") + (c.names.length > 3 ? ` and ${c.names.length - 3} more` : "");
+    ctx.issues.push({
+      level: "warning",
+      sheet: c.second,
+      message: `${c.className} ${c.subject}: ${c.names.length === 1 ? "a score differs" : `${c.names.length} students' scores differ`} between ${c.first} and ${c.second} (${sample}). The scores from ${c.second} were used. If that's wrong, open the sheets again without the outdated file.`,
+    });
   }
 }
 
@@ -389,18 +716,33 @@ export function parseWorkbookRows(sheets: SheetRows[]): ParsedWorkbook {
   const issues: SheetIssue[] = [];
   const classes: ParsedClass[] = [];
   let teacherRecords: TeacherRecord[] = [];
+  const ctx = newMergeContext(issues);
+  // With several files open, every problem names its file, so the admin knows whose sheet to fix
+  const manyFiles = new Set(sheets.map((sh) => sh.fileName).filter(Boolean)).size > 1;
 
   for (const sheet of sheets) {
+    const before = issues.length;
+    processSheet(sheet);
+    if (manyFiles && sheet.fileName) {
+      for (const issue of issues.slice(before)) {
+        if (!issue.sheet.includes(sheet.fileName)) issue.sheet = `${sheet.fileName} · ${issue.sheet}`;
+      }
+    }
+  }
+
+  function processSheet(sheet: SheetRows) {
     if (TEACHER_SHEET.test(sheet.name.trim())) {
       teacherRecords = teacherRecords.concat(parseTeacherSheet(sheet, issues));
-      continue;
+      return;
     }
-    if (!sheet.rows.some((r) => (r || []).some((c) => !isBlank(c)))) continue; // empty tab
+    if (!sheet.rows.some((r) => (r || []).some((c) => !isBlank(c)))) return; // empty tab
+    // Where a score came from, for messages: the file (and tab, when the file has several)
+    const source = sheet.fileName && sheet.fileName !== sheet.name ? `${sheet.fileName} (${sheet.name})` : sheet.fileName || sheet.name;
     // Teacher subject score sheet (Row 1: Class | <Class> | Subject | <Subject>)
     const subjectSheet = parseSubjectSheet(sheet, issues);
     if (subjectSheet) {
-      mergeIntoClasses(classes, subjectSheet);
-      continue;
+      mergeIntoClasses(classes, subjectSheet, ctx, source, true);
+      return;
     }
     // The CSV template (one table, Class column) becomes one class sheet per class
     const flat = expandFlatSheet(sheet);
@@ -409,14 +751,17 @@ export function parseWorkbookRows(sheets: SheetRows[]): ParsedWorkbook {
       teacherRecords = teacherRecords.concat(flat.teacherRecords);
       for (const classSheet of flat.sheets) {
         const parsed = parseClassSheet(classSheet, issues);
-        if (parsed) mergeIntoClasses(classes, parsed);
+        if (parsed) mergeIntoClasses(classes, parsed, ctx, source);
       }
-      continue;
+      return;
     }
     const parsed = parseClassSheet(sheet, issues);
-    if (parsed) mergeIntoClasses(classes, parsed);
+    if (parsed) mergeIntoClasses(classes, parsed, ctx, source);
   }
 
+  settleNames(ctx);
+  reportConflicts(ctx);
+  reportGaps(ctx, classes);
   if (!classes.length && !issues.some((i) => i.level === "error")) {
     issues.push({ level: "error", sheet: "Workbook", message: "No class tabs with students were found in this file." });
   }

@@ -13,13 +13,22 @@ const round = (n: number, dp = 2) => Math.round(n * 10 ** dp) / 10 ** dp;
 export function computeResults(parsed: ParsedWorkbook): ComputedResults {
   const issues = [...parsed.issues];
 
-  // Teacher Data lookup: by class + name, falling back to name alone
-  const teacherByKey = new Map<string, TeacherRecord>();
+  // Teacher Data lookup. A record that names its class applies only to that class (so two
+  // "Ada Obi"s in different classes keep their own comments and attendance). A record without a
+  // class applies by name alone, but only when exactly one student in the school has that name.
+  const classKey = (name: string) => normalizeName(name).replace(/\s+/g, "");
+  const teacherByClass = new Map<string, TeacherRecord>();
+  const teacherByName = new Map<string, TeacherRecord>();
   for (const rec of parsed.teacherRecords) {
     const key = normalizeName(rec.name);
-    if (rec.className) teacherByKey.set(`${normalizeName(rec.className)}|${key}`, rec);
-    if (!teacherByKey.has(`*|${key}`)) teacherByKey.set(`*|${key}`, rec);
+    if (rec.className) teacherByClass.set(`${classKey(rec.className)}|${key}`, rec);
+    else if (!teacherByName.has(key)) teacherByName.set(key, rec);
   }
+  const studentsByName = new Map<string, number>();
+  for (const cls of parsed.classes)
+    for (const st of cls.students) studentsByName.set(normalizeName(st.name), (studentsByName.get(normalizeName(st.name)) || 0) + 1);
+  const ambiguousTeacherNames = new Set<string>();
+  const ambiguousKeys = new Set<string>();
   const matchedTeacherRecords = new Set<TeacherRecord>();
 
   const classes: ClassResult[] = parsed.classes.map((cls) => {
@@ -54,12 +63,22 @@ export function computeResults(parsed: ParsedWorkbook): ComputedResults {
     const averages = perStudent.map(({ subjects }) =>
       subjects.length ? subjects.reduce((a, s) => a + s.total, 0) / subjects.length : 0
     );
-    const classRanks = rankDescending(averages);
-    const classSize = cls.students.length;
+    // Only students with at least one score are ranked and counted in the class average; a
+    // student with no scores (absent, left, or a blank roster row) is "not ranked", position 0
+    const rankedIdx = perStudent.map((p, i) => (p.subjects.length ? i : -1)).filter((i) => i >= 0);
+    const rankedPositions = rankDescending(rankedIdx.map((i) => averages[i]));
+    const classRanks = perStudent.map(() => 0);
+    rankedIdx.forEach((i, k) => (classRanks[i] = rankedPositions[k]));
+    const classSize = rankedIdx.length;
 
     const students: StudentResult[] = perStudent.map(({ student, subjects }, idx) => {
       if (!subjects.length) {
-        issues.push({ level: "warning", sheet: cls.name, row: student.row, message: `${student.name} has no scores; the card will be empty.` });
+        issues.push({
+          level: "warning",
+          sheet: cls.name,
+          row: student.row,
+          message: `${student.name} has no scores, so isn't ranked or counted in the class average. Their card says "No scores were entered".`,
+        });
       }
       const subjectResults: SubjectResult[] = subjects.map((s) => {
         const stats = subjectStats.get(s.subject)!;
@@ -79,7 +98,14 @@ export function computeResults(parsed: ParsedWorkbook): ComputedResults {
       const totalScore = round(subjects.reduce((a, s) => a + s.total, 0));
       const average = round(averages[idx]);
       const nameKey = normalizeName(student.name);
-      const teacher = teacherByKey.get(`${normalizeName(cls.name)}|${nameKey}`) || teacherByKey.get(`*|${nameKey}`);
+      let teacher = teacherByClass.get(`${classKey(cls.name)}|${nameKey}`);
+      if (!teacher && teacherByName.has(nameKey)) {
+        if ((studentsByName.get(nameKey) || 0) === 1) teacher = teacherByName.get(nameKey);
+        else {
+          ambiguousTeacherNames.add(student.name);
+          ambiguousKeys.add(nameKey);
+        }
+      }
       if (teacher) matchedTeacherRecords.add(teacher);
 
       return {
@@ -108,11 +134,19 @@ export function computeResults(parsed: ParsedWorkbook): ComputedResults {
       name: cls.name,
       subjects: cls.subjects,
       students,
-      classAverage: round(averages.reduce((a, b) => a + b, 0) / Math.max(1, averages.length)),
+      classAverage: round(rankedIdx.reduce((a, i) => a + averages[i], 0) / Math.max(1, rankedIdx.length)),
     };
   });
 
-  const unmatched = parsed.teacherRecords.filter((r) => !matchedTeacherRecords.has(r));
+  if (ambiguousTeacherNames.size) {
+    const names = [...ambiguousTeacherNames];
+    issues.push({
+      level: "warning",
+      sheet: "Teacher Data",
+      message: `More than one student is called ${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}, so their comments and attendance weren't used. Add a Class column to the Teacher Data tab.`,
+    });
+  }
+  const unmatched = parsed.teacherRecords.filter((r) => !matchedTeacherRecords.has(r) && !ambiguousKeys.has(normalizeName(r.name)));
   if (unmatched.length) {
     const sample = unmatched.slice(0, 3).map((r) => r.name).join(", ");
     issues.push({

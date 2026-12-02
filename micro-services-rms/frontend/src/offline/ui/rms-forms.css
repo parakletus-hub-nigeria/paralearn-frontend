@@ -690,6 +690,11 @@
     min-height: 44px;
     padding: 0 14px;
   }
+  /* Toasts sit above the bar, so they never cover Download or Share (Sonner sets these inline) */
+  body:has(.rms-mobile-sticky-bar) [data-sonner-toaster] {
+    --mobile-offset-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+    --offset-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
 }
 
 /* ── Responsive ────────────────────────────────────────────────────────── */

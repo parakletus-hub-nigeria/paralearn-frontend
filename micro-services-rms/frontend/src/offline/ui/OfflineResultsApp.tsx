@@ -21,11 +21,11 @@ import {
 import { K12Error, fetchSchoolBranding, signOut, syncBatch, syncPending } from "../storage/k12";
 import { fetchLogo } from "./logo";
 import { setUpOffline, type OfflineReadiness } from "./serviceWorker";
-import { plural, timeAgo, useOnline } from "./util";
+import { plural, timeAgo, useOnline, confirmLeave } from "./util";
 import { cancelGeneration, useGeneration } from "./generation";
 import SignIn from "./SignIn";
 import Landing from "./Landing";
-import NewBatch from "./NewBatch";
+import NewBatch, { BATCH_SAVED_EVENT } from "./NewBatch";
 import BatchView from "./BatchView";
 import SchoolProfileForm from "./SchoolProfileForm";
 import TemplatePage from "./TemplatePage";
@@ -51,11 +51,26 @@ function readView(): View {
   return { kind: "home" };
 }
 
+/** A move the app already asked about (in go), so the hashchange that follows doesn't ask again */
+let approvedHash: string | null = null;
+
 function useView(): [View, (hash: string) => void] {
   const hash = useSyncExternalStore(
     (cb) => {
-      window.addEventListener("hashchange", cb);
-      return () => window.removeEventListener("hashchange", cb);
+      let last = window.location.hash;
+      const onChange = () => {
+        const next = window.location.hash;
+        // Back button or a link while a screen has unsaved work: ask, and stay if the answer is no
+        if (next !== last && next !== approvedHash && !confirmLeave()) {
+          history.replaceState(null, "", `${window.location.pathname}${window.location.search}${last || "#/"}`);
+          return;
+        }
+        approvedHash = null;
+        last = next;
+        cb();
+      };
+      window.addEventListener("hashchange", onChange);
+      return () => window.removeEventListener("hashchange", onChange);
     },
     () => window.location.hash,
     () => ""
@@ -63,6 +78,8 @@ function useView(): [View, (hash: string) => void] {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const view = useMemo(() => (typeof window === "undefined" ? ({ kind: "home" } as View) : readView()), [hash]);
   const go = useCallback((h: string) => {
+    if (!confirmLeave()) return;
+    approvedHash = h.startsWith("#") ? h : `#${h}`;
     window.location.hash = h;
     window.scrollTo({ top: 0 });
   }, []);
@@ -73,14 +90,22 @@ function useView(): [View, (hash: string) => void] {
 function SyncCell({ batch, onSignInNeeded }: { batch: BatchRecord; onSignInNeeded: () => void }) {
   const online = useOnline();
   const s = batch.sync;
+  // A double-click must not send twice: ignore clicks while a send runs or within 3 s of the last one
+  const lastSend = useRef(0);
+  const sendingRef = useRef(false);
   const send = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (sendingRef.current || Date.now() - lastSend.current < 3000) return;
+    lastSend.current = Date.now();
+    sendingRef.current = true;
     try {
       await syncBatch(batch.id);
       toast.success("Scores sent to ParaLearn.");
     } catch (err) {
       if (err instanceof K12Error && err.needsSignIn) onSignInNeeded();
       toast.error(err instanceof Error ? err.message : "Sync failed.");
+    } finally {
+      sendingRef.current = false;
     }
   };
 
@@ -497,10 +522,13 @@ export default function OfflineResultsApp() {
         .catch(() => undefined);
     run();
     window.addEventListener("online", run);
+    // A new batch is sent straight away rather than on the next minute
+    window.addEventListener(BATCH_SAVED_EVENT, run);
     // "Online" can mean Wi-Fi with no data; keep retrying quietly while scores are waiting
     const timer = window.setInterval(run, 60_000);
     return () => {
       window.removeEventListener("online", run);
+      window.removeEventListener(BATCH_SAVED_EVENT, run);
       window.clearInterval(timer);
     };
   }, [session]);

@@ -44,10 +44,13 @@ export function normalizeSubdomain(input: string): string {
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
   const body = await res.json().catch(() => null);
-  const msg = body?.message;
-  if (Array.isArray(msg)) return msg.join("; ");
-  if (typeof msg === "string" && msg.trim()) return msg;
-  return fallback;
+  const raw = body?.message;
+  const msg = (Array.isArray(raw) ? raw.join("; ") : typeof raw === "string" ? raw : "").trim();
+  // A bare "Internal server error" says nothing useful to a school: say what failed and what to do
+  if (res.status >= 500 && (!msg || /^internal server error\.?$/i.test(msg))) {
+    return `${fallback.replace(/\.$/, "")}: ParaLearn had a problem on its side. Try again in a few minutes.`;
+  }
+  return msg || fallback;
 }
 
 function extractRoles(user: Record<string, unknown>): string[] {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, FileSpreadsheet, FolderArchive, Loader2, Share2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_SUBJECTS, SCORE_COLUMNS, buildCsvTemplate, cleanList, type ScoreColumnKey } from "../engine/csvTemplate";
@@ -176,6 +176,17 @@ export default function TemplatePage({
   };
 
   const canDownload = classes.length > 0 && subjects.length > 0 && s.scoreColumns.length > 0;
+
+  // The folded "Edit classes…" section, opened at the classes box when a school types its own
+  const advancedRef = useRef<HTMLDetailsElement>(null);
+  const openClassEditor = () => {
+    if (advancedRef.current) advancedRef.current.open = true;
+    requestAnimationFrame(() => {
+      const box = document.getElementById("tpl-classes");
+      box?.scrollIntoView({ block: "center" });
+      box?.focus();
+    });
+  };
   const sheetOpts = {
     classes,
     subjects,
@@ -376,7 +387,11 @@ export default function TemplatePage({
                 </div>
               ) : (
                 <p className="rms-pf-note">
-                  Tap <strong>Load students from ParaLearn</strong> above to bring in your school&apos;s classes automatically.
+                  Tap <strong>Load students from ParaLearn</strong> above to bring in your school&apos;s classes automatically, or{" "}
+                  <button type="button" className="rms-link" onClick={openClassEditor}>
+                    type your classes
+                  </button>{" "}
+                  to make blank sheets (this works offline too).
                 </p>
               )}
             </div>
@@ -552,7 +567,7 @@ export default function TemplatePage({
           </section>
 
           {/* Collapsible manual customization so non-technical users aren't overwhelmed */}
-          <details className="rms-tpl-advanced">
+          <details className="rms-tpl-advanced" ref={advancedRef}>
             <summary>
               Edit classes, subjects or score columns
               <ChevronDown size={16} aria-hidden />
@@ -640,6 +655,19 @@ export default function TemplatePage({
                       </label>
                     ))}
                   </div>
+                  <label className="rms-field" style={{ maxWidth: 240 }}>
+                    Blank rows per class
+                    <input
+                      id="tpl-rows"
+                      className="rms-input rms-num"
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={Number.isFinite(s.rowsPerClass) ? s.rowsPerClass : ""}
+                      onChange={(e) => update({ rowsPerClass: e.target.value === "" ? NaN : Number(e.target.value) })}
+                    />
+                    <small>For classes without students loaded from ParaLearn (1 to 200).</small>
+                  </label>
                   <div>
                     <button type="button" className="rms-link" onClick={downloadWholeSchoolCsv} disabled={!canDownload || !!busy}>
                       Download whole school as one CSV file instead

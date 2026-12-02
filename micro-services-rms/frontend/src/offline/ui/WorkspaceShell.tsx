@@ -103,6 +103,8 @@ export function ConfirmDialog({
   busy = false,
   onConfirm,
   onCancel,
+  secondaryLabel,
+  onSecondary,
 }: {
   open: boolean;
   title: string;
@@ -112,6 +114,9 @@ export function ConfirmDialog({
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** An optional second choice shown between Cancel and the main action, e.g. "Keep both" */
+  secondaryLabel?: string;
+  onSecondary?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -143,6 +148,11 @@ export function ConfirmDialog({
         <button type="button" className="rms-button" onClick={onCancel} disabled={busy} autoFocus>
           Cancel
         </button>
+        {secondaryLabel && onSecondary && (
+          <button type="button" className="rms-button" onClick={onSecondary} disabled={busy}>
+            {secondaryLabel}
+          </button>
+        )}
         <button type="button" className={`rms-button ${tone === "danger" ? "destructive" : "primary"}`} onClick={onConfirm} disabled={busy}>
           {busy && <Loader2 size={15} className="animate-spin" />}
           {confirmLabel}
