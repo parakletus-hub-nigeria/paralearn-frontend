@@ -238,7 +238,15 @@ export default function WorkspaceShell({
 
   return (
     <div className="rms-surface rms-workspace">
-      <a className="rms-skip" href="#rms-content">
+      <a
+        className="rms-skip"
+        href="#rms-content"
+        onClick={(e) => {
+          // Screens live in the URL hash, so jump by focus instead of changing it
+          e.preventDefault();
+          document.getElementById("rms-content")?.focus();
+        }}
+      >
         Skip to content
       </a>
       <header className="rms-mobile-header">

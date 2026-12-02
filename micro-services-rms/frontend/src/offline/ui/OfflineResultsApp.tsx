@@ -21,7 +21,7 @@ import {
 import { K12Error, fetchSchoolBranding, signOut, syncBatch, syncPending } from "../storage/k12";
 import { fetchLogo } from "./logo";
 import { setUpOffline, type OfflineReadiness } from "./serviceWorker";
-import { plural, timeAgo, useOnline, confirmLeave } from "./util";
+import { plural, timeAgo, useOnline, confirmLeave, setLeaveGuard } from "./util";
 import { cancelGeneration, useGeneration } from "./generation";
 import SignIn from "./SignIn";
 import Landing from "./Landing";
@@ -78,6 +78,11 @@ function useView(): [View, (hash: string) => void] {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const view = useMemo(() => (typeof window === "undefined" ? ({ kind: "home" } as View) : readView()), [hash]);
   const go = useCallback((h: string) => {
+    const target = h.startsWith("#") ? h : `#${h}`;
+    if (target === window.location.hash) {
+      window.scrollTo({ top: 0 });
+      return; // already here: nothing to leave
+    }
     if (!confirmLeave()) return;
     approvedHash = h.startsWith("#") ? h : `#${h}`;
     window.location.hash = h;
@@ -558,6 +563,8 @@ export default function OfflineResultsApp() {
   };
 
   const doSignOut = async () => {
+    // Signing out is already confirmed; unsaved profile edits can't be kept, so don't ask again
+    setLeaveGuard(null);
     sessionRevision.current++;
     cancelGeneration();
     await signOut();

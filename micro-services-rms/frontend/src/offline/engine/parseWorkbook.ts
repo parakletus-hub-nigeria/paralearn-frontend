@@ -309,7 +309,9 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
   // app's own sheets with 1st CA, 2nd CA and Exam only, the template's 20 / 20 / 60
   const maxFor = new Map<string, number>();
   const defaults: Record<string, number> = { CA1: 20, CA2: 20, EXAM: 60 };
-  const useDefaults = scoreCols.every(({ key }) => key in defaults);
+  // Only the template's standard set (1st CA, 2nd CA, Exam) implies 20/20/60; a 1st CA + Exam sheet is often 40/60
+  const keys = scoreCols.map(({ key }) => key).sort().join(",");
+  const useDefaults = keys === "CA1,CA2,EXAM";
   for (const { col, key } of scoreCols) {
     const explicit = /(?:\(|\/|out of\s*)(\d{1,3})\)?\s*$/i.exec(header[col]);
     if (explicit) maxFor.set(key, Number(explicit[1]));
@@ -373,7 +375,8 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
 const classMergeKey = (name: string) => name.trim().toLowerCase().replace(/[\s\-_.]+/g, "");
 
 /** Admission numbers compared without spaces, case or the leading zeros Excel drops ("007" = "7") */
-const admissionKey = (adm: string | null) => (adm ? adm.trim().toUpperCase().replace(/\s+/g, "").replace(/^0+(?=\d)/, "") : "");
+const admissionExact = (adm: string | null) => (adm ? adm.trim().toUpperCase().replace(/\s+/g, "") : "");
+const admissionKey = (adm: string | null) => admissionExact(adm).replace(/^0+(?=\d)/, "");
 
 /** Common short names teachers type for the same subject */
 const SUBJECT_ALIASES: Record<string, string> = {
@@ -408,7 +411,7 @@ export const subjectKey = (name: string) => {
 interface MergeContext {
   issues: SheetIssue[];
   sources: WeakMap<ParsedStudent, Map<string, { value: number; source: string }>>;
-  conflicts: Map<string, { className: string; subject: string; first: string; second: string; names: string[] }>;
+  conflicts: Map<string, { cls: ParsedClass; subjectKey: string; first: string; second: string; names: string[] }>;
   /** Teacher subject sheets: which students each returned sheet listed, per class and subject */
   sheetRosters: Map<ParsedClass, Map<string, { source: string; students: Set<ParsedStudent> }>>;
   /** How often each spelling of a class or subject name was used, so the most common one is shown */
@@ -505,9 +508,13 @@ function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass, ctx: Me
 
   }
 
+  // Admission numbers: exact match first; ignoring leading zeros (Excel drops them) only as a fallback
+  const byAdmissionExact = new Map<string, ParsedStudent>();
   const byAdmission = new Map<string, ParsedStudent>();
   const byName = new Map<string, ParsedStudent[]>();
   for (const st of existing.students) {
+    const ax = admissionExact(st.admissionNo);
+    if (ax && !byAdmissionExact.has(ax)) byAdmissionExact.set(ax, st);
     const ak = admissionKey(st.admissionNo);
     if (ak && !byAdmission.has(ak)) byAdmission.set(ak, st);
     const nk = normalizeName(st.name);
@@ -521,7 +528,10 @@ function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass, ctx: Me
   for (const st of incoming.students) {
     const ak = admissionKey(st.admissionNo);
     const nk = normalizeName(st.name);
-    let target = ak ? byAdmission.get(ak) : undefined;
+    const ax = admissionExact(st.admissionNo);
+    let target = (ax && byAdmissionExact.get(ax)) || (ak ? byAdmission.get(ak) : undefined);
+    // A pupil this sheet already matched can't be matched twice ("012" and "12" are different pupils)
+    if (target && used.has(target)) target = undefined;
     if (target && normalizeName(target.name) !== nk) renamed.push(`${st.name} (as ${target.name})`);
     if (!target) {
       // Same name, and no admission number saying they're different people
@@ -530,9 +540,18 @@ function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass, ctx: Me
       if (target && sameName.length > 1 && !ak) pairedByOrder.add(st.name);
     }
     if (!target) {
+      // Key their scores by the class's own subject names ("Maths" -> "Mathematics"), like matched pupils
+      const rekeyed: ParsedStudent["scores"] = {};
+      for (const [subName, parts] of Object.entries(st.scores)) {
+        const canonical =
+          subjectNameFor.get(subName) || existing.subjects.find((x) => subjectKey(x.name) === subjectKey(subName))?.name || subName;
+        rekeyed[canonical] = { ...(rekeyed[canonical] || {}), ...parts };
+      }
+      st.scores = rekeyed;
       existing.students.push(st);
       recordSources(ctx, st, source);
-      if (ak) byAdmission.set(ak, st);
+      if (ax && !byAdmissionExact.has(ax)) byAdmissionExact.set(ax, st);
+      if (ak && !byAdmission.has(ak)) byAdmission.set(ak, st);
       byName.set(nk, [...(byName.get(nk) || []), st]);
       used.add(st);
       if (fromSubjectSheet) {
@@ -554,7 +573,7 @@ function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass, ctx: Me
         const prev = known.get(sk);
         if (prev && prev.value !== value) {
           const key = `${existing.name}|${canonical}|${prev.source}|${source}`;
-          const entry = ctx.conflicts.get(key) || { className: existing.name, subject: canonical, first: prev.source, second: source, names: [] };
+          const entry = ctx.conflicts.get(key) || { cls: existing, subjectKey: subjectKey(canonical), first: prev.source, second: source, names: [] };
           if (!entry.names.includes(target.name)) entry.names.push(target.name);
           ctx.conflicts.set(key, entry);
         }
@@ -591,7 +610,12 @@ function mergeIntoClasses(classes: ParsedClass[], incoming: ParsedClass, ctx: Me
 }
 
 /** A class's level, for comparing arms: "JSS 1A" -> "jss 1", "SS 2 Science" -> "ss 2" */
-const levelKey = (name: string) => (/^(\D*?\d+)/.exec(name.trim().toLowerCase().replace(/\s+/g, " "))?.[1] || "").trim();
+const levelKey = (name: string) => {
+  // Only arms that differ by a final letter ("JSS 1A", "JSS 1 B") are compared: streams such as
+  // "SS 2 Science" and "SS 2 Arts" take different subjects on purpose
+  const m = /^(.*?\d+)\s*[a-z]$/.exec(name.trim().toLowerCase().replace(/\s+/g, " "));
+  return m ? m[1].trim() : "";
+};
 
 /** After every file is merged: students missing from a returned sheet, and subjects missing for a class */
 function reportGaps(ctx: MergeContext, classes: ParsedClass[]) {
@@ -659,13 +683,16 @@ function settleNames(ctx: MergeContext) {
     for (const [key, spellings] of bySubject) {
       const best = mostCommon(spellings, key);
       const sub = cls.subjects.find((x) => subjectKey(x.name) === key);
-      if (!best || !sub || sub.name === best) continue;
+      if (!best || !sub) continue;
+      // Every spelling of this subject in a student's scores ends up under the final name
       for (const st of cls.students) {
-        if (st.scores[sub.name]) {
-          st.scores[best] = { ...(st.scores[best] || {}), ...st.scores[sub.name] };
-          delete st.scores[sub.name];
+        for (const k of Object.keys(st.scores)) {
+          if (k === best || subjectKey(k) !== key) continue;
+          st.scores[best] = { ...(st.scores[best] || {}), ...st.scores[k] };
+          delete st.scores[k];
         }
       }
+      if (sub.name === best) continue;
       const roster = ctx.sheetRosters.get(cls);
       if (roster?.has(sub.name)) {
         roster.set(best, roster.get(sub.name)!);
@@ -704,10 +731,12 @@ function settleNames(ctx: MergeContext) {
 function reportConflicts(ctx: MergeContext) {
   for (const c of ctx.conflicts.values()) {
     const sample = c.names.slice(0, 3).join(", ") + (c.names.length > 3 ? ` and ${c.names.length - 3} more` : "");
+    // Names as they read after the spelling vote
+    const subject = c.cls.subjects.find((x) => subjectKey(x.name) === c.subjectKey)?.name || c.subjectKey;
     ctx.issues.push({
       level: "warning",
       sheet: c.second,
-      message: `${c.className} ${c.subject}: ${c.names.length === 1 ? "a score differs" : `${c.names.length} students' scores differ`} between ${c.first} and ${c.second} (${sample}). The scores from ${c.second} were used. If that's wrong, open the sheets again without the outdated file.`,
+      message: `${c.cls.name} ${subject}: ${c.names.length === 1 ? "a score differs" : `${c.names.length} students' scores differ`} between ${c.first} and ${c.second} (${sample}). The scores from ${c.second} were used. If that's wrong, open the sheets again without the outdated file.`,
     });
   }
 }

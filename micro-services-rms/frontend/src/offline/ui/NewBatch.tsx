@@ -112,12 +112,16 @@ export default function NewBatch({
     earlier: BatchRecord[];
     /** The new batch has fewer students, classes or subjects than an earlier one: probably only the late sheet */
     smaller: boolean;
+    /** Classes in an earlier batch that the new one doesn't have (e.g. JSS classes, then SS classes) */
+    missingClasses: string[];
   } | null>(null);
   const [replacing, setReplacing] = useState(false);
   const finishPending = async (replace: boolean) => {
     if (!pending) return;
     setReplacing(true);
     try {
+      // Save the new batch first: if that fails (a full disk), the earlier batches are still there
+      await saveBatch(pending.batch, pending.classes, activeSession);
       if (replace) {
         const ownerKey = accountKey(activeSession);
         for (const old of pending.earlier) {
@@ -125,7 +129,6 @@ export default function NewBatch({
           await deleteBatch(old.id, ownerKey);
         }
       }
-      await saveBatch(pending.batch, pending.classes, activeSession);
       window.dispatchEvent(new Event(BATCH_SAVED_EVENT));
       setPending(null);
       setFiles([]);
@@ -198,7 +201,10 @@ export default function NewBatch({
           if (b.totalStudents > batch.totalStudents || b.classNames.length > batch.classNames.length) smaller = true;
           else if (subjectCount(await getClassResults(b.id, ownerKey)) > newSubjects) smaller = true;
         }
-        setPending({ batch, classes: results.classes, earlier, smaller });
+        const classKey = (n: string) => n.trim().toLowerCase().replace(/[\s\-_.]+/g, "");
+        const newClasses = new Set(batch.classNames.map(classKey));
+        const missingClasses = [...new Set(earlier.flatMap((b) => b.classNames).filter((n) => !newClasses.has(classKey(n))))];
+        setPending({ batch, classes: results.classes, earlier, smaller, missingClasses });
         return;
       }
       await saveBatch(batch, results.classes, activeSession);
@@ -391,7 +397,14 @@ export default function NewBatch({
             </li>
           ))}
         </ul>
-        {pending?.smaller && (
+        {pending && pending.missingClasses.length > 0 && (
+          <p className="rms-confirm-note is-warn">
+            The earlier batch has classes this one doesn&apos;t: {pending.missingClasses.slice(0, 6).join(", ")}
+            {pending.missingClasses.length > 6 ? ` and ${pending.missingClasses.length - 6} more` : ""}. Replacing would delete their
+            results from this laptop. If these are different classes, choose Keep both.
+          </p>
+        )}
+        {pending?.smaller && pending.missingClasses.length === 0 && (
             <p className="rms-confirm-note is-warn">
               The new batch has less in it than the earlier one ({plural(pending.batch.totalStudents, "student")} in{" "}
               {plural(pending.batch.classNames.length, "class", "classes")}). Replacing would lose the rest. To add a late sheet, choose

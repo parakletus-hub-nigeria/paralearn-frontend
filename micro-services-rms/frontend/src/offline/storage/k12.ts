@@ -468,7 +468,8 @@ export async function syncPending(): Promise<{ synced: number; failed: number }>
   const session = await getSession();
   if (!session || (typeof navigator !== "undefined" && navigator.onLine === false)) return { synced: 0, failed: 0 };
   const ownerKey = accountKey(session);
-  const batches = await getAccountBatches(ownerKey);
+  // Oldest first: when two batches cover the same term ("Keep both"), the newer one arrives last
+  const batches = (await getAccountBatches(ownerKey)).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   let synced = 0;
   let failed = 0;
   for (const listed of batches) {
