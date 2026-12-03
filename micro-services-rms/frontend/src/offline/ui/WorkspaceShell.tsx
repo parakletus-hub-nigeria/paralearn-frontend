@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   ArrowUpRight,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   CloudUpload,
@@ -23,12 +24,13 @@ import type { OfflineReadiness } from "./serviceWorker";
 import { plural, useOnline } from "./util";
 import { Brand } from "./Brand";
 
-export type Section = "batches" | "profile" | "template";
+export type Section = "batches" | "profile" | "template" | "guide";
 
 const SECTION_LABEL: Record<Section, string> = {
   batches: "Result batches",
   profile: "School profile",
   template: "Result sheet template",
+  guide: "Guide",
 };
 
 /** The browser's install prompt, kept so "Install app" can be a visible button */
@@ -289,6 +291,10 @@ export default function WorkspaceShell({
         </nav>
         <div className="rms-sidebar-secondary">
           <span className="rms-nav-label">Resources</span>
+          <a href="#/guide" onClick={go("#/guide")} aria-current={activeNav === "guide" ? "page" : undefined}>
+            <BookOpen size={17} aria-hidden />
+            Guide
+          </a>
           <a href={`https://${session.subdomain}.pln.ng`} target="_blank" rel="noopener noreferrer">
             <School size={17} aria-hidden />
             ParaLearn portal

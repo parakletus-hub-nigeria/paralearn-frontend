@@ -3,6 +3,7 @@
 import React from "react";
 import {
   ArrowRight,
+  BookOpen,
   FileSpreadsheet,
   LogIn,
   Plus,
@@ -244,6 +245,10 @@ export default function Landing({ onSignIn, onCreate }: { onSignIn: () => void; 
             <a href="#faq">Questions</a>
           </nav>
           <div className="rl-nav-actions">
+            <a href="#/guide" className="rms-button quiet">
+              <BookOpen size={16} aria-hidden />
+              Guide
+            </a>
             <button type="button" className="rms-button quiet" onClick={onSignIn}>
               Sign in
             </button>
@@ -338,6 +343,14 @@ export default function Landing({ onSignIn, onCreate }: { onSignIn: () => void; 
                 <p>One PDF per class, one A4 page per student.</p>
               </li>
             </ol>
+            <a href="#/guide" className="rl-guide-link">
+              <BookOpen size={18} aria-hidden />
+              <span>
+                <strong>Read the full guide</strong>
+                Every step for the school office and teachers: score sheets, warnings, report cards and sending to ParaLearn.
+              </span>
+              <ArrowRight size={17} aria-hidden />
+            </a>
           </div>
         </section>
 
@@ -410,6 +423,7 @@ export default function Landing({ onSignIn, onCreate }: { onSignIn: () => void; 
         <div className="rl-wrap rl-foot-inner">
           <span>&copy; {year} ParaLearn Results</span>
           <nav aria-label="Footer">
+            <a href="#/guide">Guide</a>
             <button type="button" className="rl-foot-link" onClick={onSignIn}>
               Sign in
             </button>

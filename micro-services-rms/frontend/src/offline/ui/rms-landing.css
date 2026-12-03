@@ -1052,3 +1052,49 @@
     transition: none !important;
   }
 }
+
+/* ══ Links to the Guide (#/guide) ═══════════════════════════════════════ */
+.rl-guide-link {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 40px;
+  padding: 18px 22px;
+  border: 1px solid var(--rl-line);
+  border-radius: 12px;
+  background: var(--rl-paper);
+  color: var(--rl-ink);
+  text-decoration: none;
+  transition: border-color 150ms var(--rl-ease), background 150ms var(--rl-ease);
+}
+.rl-guide-link:hover {
+  border-color: var(--rl-violet);
+  background: var(--rl-wash);
+}
+.rl-guide-link:focus-visible {
+  outline: 2px solid var(--rl-violet);
+  outline-offset: 3px;
+}
+.rl-guide-link > svg {
+  flex: none;
+  color: var(--rl-violet);
+}
+.rl-guide-link span {
+  flex: 1;
+  color: var(--rl-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.rl-guide-link strong {
+  display: block;
+  color: var(--rl-ink);
+  font-size: 16px;
+}
+@media (max-width: 420px) {
+  .rl-nav-actions .rms-button {
+    padding: 8px 10px;
+  }
+  .rl-nav-actions .rms-button svg {
+    display: none;
+  }
+}

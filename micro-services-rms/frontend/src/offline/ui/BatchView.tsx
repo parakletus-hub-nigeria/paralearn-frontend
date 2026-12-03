@@ -25,7 +25,7 @@ import { K12Error, syncBatch } from "../storage/k12";
 import { buildReportCardsPdf } from "../pdf/reportCardPdf";
 import type { ClassResult, SheetIssue, StudentResult } from "../engine/types";
 import { cancelGeneration, cardContext, clearBooklets, generateBatch, profileFingerprint, useGeneration } from "./generation";
-import { downloadBlob, ordinal, plural, safeFileName, timeAgo, useOnline } from "./util";
+import { copyText, downloadBlob, ordinal, plural, safeFileName, timeAgo, useOnline } from "./util";
 import { ConfirmDialog } from "./WorkspaceShell";
 import IssueList from "./IssueList";
 import { columnsParaLearnSkips } from "../engine/k12Workbook";
@@ -99,24 +99,6 @@ async function combineBooklets(booklets: BookletRecord[]): Promise<Uint8Array> {
 function issuesAsText(fileName: string, issues: SheetIssue[]) {
   const lines = issues.map((i) => `- ${i.sheet}${i.row ? `, row ${i.row}` : ""}: ${i.message}`);
   return `Things to check in ${fileName}:\n${lines.join("\n")}`;
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // Older browsers, or no clipboard permission: fall back to a hidden text box
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.cssText = "position:fixed;opacity:0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  }
 }
 
 /** Where the scores stand with ParaLearn, with the one action that makes sense */

@@ -96,3 +96,22 @@ export function confirmLeave(): boolean {
   const question = leaveQuestion?.();
   return !question || window.confirm(question);
 }
+
+/** Copies text, falling back to a hidden text box where the clipboard API is missing or refused */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers, or no clipboard permission: fall back to a hidden text box
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}

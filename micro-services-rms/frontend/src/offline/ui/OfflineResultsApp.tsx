@@ -27,6 +27,7 @@ import SignIn from "./SignIn";
 import Landing from "./Landing";
 import NewBatch, { BATCH_SAVED_EVENT } from "./NewBatch";
 import BatchView from "./BatchView";
+import GuidePage from "./GuidePage";
 import SchoolProfileForm from "./SchoolProfileForm";
 import TemplatePage from "./TemplatePage";
 import WorkspaceShell, { ConfirmDialog, type Section } from "./WorkspaceShell";
@@ -38,6 +39,7 @@ type View =
   | { kind: "batch"; id: string; fresh: boolean }
   | { kind: "profile" }
   | { kind: "template" }
+  | { kind: "guide"; at?: string }
   | { kind: "signin"; mode: "signin" | "create" };
 
 function readView(): View {
@@ -46,6 +48,8 @@ function readView(): View {
   if (batch) return { kind: "batch", id: batch[1], fresh: !!batch[2] };
   if (h === "#/profile") return { kind: "profile" };
   if (h === "#/template") return { kind: "template" };
+  const guide = /^#\/guide(?:\/([\w-]+))?$/.exec(h);
+  if (guide) return { kind: "guide", at: guide[1] };
   if (h === "#/signin") return { kind: "signin", mode: "signin" };
   if (h === "#/create") return { kind: "signin", mode: "create" };
   return { kind: "home" };
@@ -598,6 +602,8 @@ export default function OfflineResultsApp() {
         onBack={() => setReSignIn(false)}
       />
     );
+  if (!session && view.kind === "guide")
+    return <GuidePage key={view.at || "top"} startAt={view.at} signedIn={false} onHome={() => go("#/")} onSignIn={() => go("#/signin")} />;
   if (!session) {
     // Signed-out visitors see the landing page; the installed app goes straight to the form
     const installed = typeof window !== "undefined" && window.matchMedia?.("(display-mode: standalone)").matches;
@@ -613,8 +619,17 @@ export default function OfflineResultsApp() {
     return <Landing onSignIn={() => go("#/signin")} onCreate={() => go("#/create")} />;
   }
 
-  const onProfile = profileSetup || view.kind === "profile";
-  const section: Section | null = onProfile ? "profile" : view.kind === "template" ? "template" : view.kind === "home" ? "batches" : null;
+  // The guide stays readable during first-run profile setup
+  const onProfile = view.kind !== "guide" && (profileSetup || view.kind === "profile");
+  const section: Section | null = onProfile
+    ? "profile"
+    : view.kind === "template"
+      ? "template"
+      : view.kind === "guide"
+        ? "guide"
+        : view.kind === "home"
+          ? "batches"
+          : null;
 
   return (
     <WorkspaceShell
@@ -641,6 +656,8 @@ export default function OfflineResultsApp() {
             }}
           />
         </main>
+      ) : view.kind === "guide" ? (
+        <GuidePage key={view.at || "top"} startAt={view.at} signedIn onHome={() => go("#/")} />
       ) : view.kind === "template" ? (
         <TemplatePage
           key={ownerKey!}
