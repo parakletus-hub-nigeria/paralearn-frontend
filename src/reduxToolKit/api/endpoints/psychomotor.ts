@@ -1,54 +1,61 @@
 import { paraApi } from "../baseApi";
 
+/** Ratings by trait, 1–5, as the rating form edits them. */
+export type TraitRatings = Record<string, number>;
+
 export interface SavePsychomotorPayload {
-  reportCardId: string;
-  studentId?: string;
-  ratings: Record<string, number>;
+  studentId: string;
+  session: string;
+  term: string;
+  affective: TraitRatings;
+  psychomotor: TraitRatings;
+  /** Replace earlier ratings for the term instead of averaging with them. */
+  replace?: boolean;
 }
 
 export interface PsychomotorRecord {
   id?: string;
-  reportCardId: string;
-  studentId?: string;
-  ratings: Record<string, number>;
+  studentId: string;
+  term: string;
+  session: string;
+  ratings?: { affective?: Record<string, number | null>; psychomotor?: Record<string, number | null> };
   updatedAt?: string;
   createdAt?: string;
 }
 
 // ---------------------------------------------------------------------------
-// Psychomotor & Affective Domain Endpoints (v1.5)
+// Psychomotor & affective ratings, per student per term.
 // ---------------------------------------------------------------------------
 const psychomotorApi = paraApi.injectEndpoints({
   endpoints: (builder) => ({
     // POST /psychomotor/ratings
-    savePsychomotorRatings: builder.mutation<
-      { success: boolean; data: PsychomotorRecord },
-      SavePsychomotorPayload
-    >({
+    savePsychomotorRatings: builder.mutation<PsychomotorRecord, SavePsychomotorPayload>({
       query: (body) => ({
-        url: "/psychomotor/ratings",
+        url: "/api/proxy/psychomotor/ratings",
         method: "POST",
         data: body,
       }),
-      transformResponse: (res: any) => res?.data ?? res,
-      invalidatesTags: (_r, _e, { reportCardId }) => [
-        { type: "PsychomotorRating" },
-        { type: "ReportCard", id: reportCardId },
+      invalidatesTags: (_r, _e, { studentId, session, term }) => [
+        { type: "PsychomotorRating", id: `${studentId}|${session}|${term}` },
+        { type: "ReportCard", id: "LIST" },
       ],
     }),
 
-    // GET /psychomotor/ratings?reportCardId=...&studentId=...
+    // GET /psychomotor/ratings?studentId=&session=&term= — the student's record for the term, if any
     getPsychomotorRatings: builder.query<
-      PsychomotorRecord,
-      { reportCardId: string; studentId?: string }
+      PsychomotorRecord | null,
+      { studentId: string; session: string; term: string }
     >({
       query: (params) => ({
-        url: "/psychomotor/ratings",
+        url: "/api/proxy/psychomotor/ratings",
         params,
       }),
-      transformResponse: (res: any) => res?.data ?? res,
-      providesTags: (_r, _e, { reportCardId }) => [
-        { type: "PsychomotorRating", id: reportCardId },
+      transformResponse: (res: any) => {
+        const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+        return list[0] ?? null;
+      },
+      providesTags: (_r, _e, { studentId, session, term }) => [
+        { type: "PsychomotorRating", id: `${studentId}|${session}|${term}` },
       ],
     }),
   }),

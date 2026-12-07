@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -40,6 +40,15 @@ export function ShareReportModal({
   const [email, setEmail] = useState(defaultEmail);
   const [successMsg, setSuccessMsg] = useState("");
 
+  // Each card opens with its own parent's details, never the last card's.
+  useEffect(() => {
+    if (!open) return;
+    setPhone(defaultPhone);
+    setEmail(defaultEmail);
+    setSuccessMsg("");
+    setChannel("whatsapp");
+  }, [open, reportCardId, defaultPhone, defaultEmail]);
+
   const [shareWhatsapp, { isLoading: isSendingWhatsapp }] = useShareReportCardWhatsappMutation();
   const [shareEmail, { isLoading: isSendingEmail }] = useShareReportCardEmailMutation();
 
@@ -50,20 +59,24 @@ export function ShareReportModal({
     try {
       if (channel === "whatsapp") {
         if (!phone.trim()) return toast.error("Please enter a WhatsApp phone number");
-        await shareWhatsapp({
+        const res: any = await shareWhatsapp({
           reportCardId,
           phone: phone.trim(),
         }).unwrap();
-        setSuccessMsg(`Report card link dispatched via WhatsApp to ${phone}`);
-        toast.success("Dispatched via WhatsApp");
+        if (res?.status && res.status !== "queued") {
+          toast.error("That number could not be used. Check it and try again.");
+          return;
+        }
+        setSuccessMsg(`A WhatsApp message telling the parent the report card is ready is on its way to ${res?.to || phone}.`);
+        toast.success("WhatsApp message queued");
       } else {
         if (!email.trim()) return toast.error("Please enter an email address");
         await shareEmail({
           reportCardId,
           email: email.trim(),
         }).unwrap();
-        setSuccessMsg(`Report card PDF dispatched via email to ${email}`);
-        toast.success("Dispatched via Email");
+        setSuccessMsg(`The report card PDF is on its way to ${email}.`);
+        toast.success("Email queued");
       }
     } catch (e: any) {
       toast.error(e?.data?.message || e?.message || `Failed to send via ${channel}`);
@@ -81,7 +94,7 @@ export function ShareReportModal({
         <DialogHeader>
           <DialogTitle>Share Report Card</DialogTitle>
           {studentName && (
-            <p className="text-xs text-muted-foreground">Recipient: {studentName}</p>
+            <p className="text-xs text-muted-foreground">Report card for {studentName}</p>
           )}
         </DialogHeader>
 
@@ -90,7 +103,7 @@ export function ShareReportModal({
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100">
               <CheckCircle2 className="h-8 w-8 text-emerald-600" />
             </div>
-            <p className="font-semibold text-lg text-emerald-800">Successfully Sent!</p>
+            <p className="font-semibold text-lg text-emerald-800">Queued</p>
             <p className="text-sm text-muted-foreground">{successMsg}</p>
             <Button className="w-full mt-2" onClick={handleClose}>
               Close
@@ -133,7 +146,7 @@ export function ShareReportModal({
                   onChange={(e) => setPhone(e.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Includes secure verified link (https://pln.ng/verify/...)
+                  Sends the school&apos;s &ldquo;report card ready&rdquo; WhatsApp message to this number.
                 </p>
               </div>
             ) : (
@@ -146,7 +159,7 @@ export function ShareReportModal({
                   onChange={(e) => setEmail(e.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Sends verified PDF attachment and preview link.
+                  Sends the report card PDF as an attachment.
                 </p>
               </div>
             )}
