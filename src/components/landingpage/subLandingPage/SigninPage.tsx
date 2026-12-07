@@ -1,5 +1,6 @@
 "use client";
 
+import { schoolNeedsSetup } from "@/lib/schoolSetup";
 import { useDispatch, useSelector } from "react-redux";
 import { useState } from "react";
 import Link from "next/link";
@@ -12,8 +13,6 @@ import { routespath } from "@/lib/routepath";
 import { pickRedirectPath } from "@/reduxToolKit/user/userUtils";
 import { loginUser } from "@/reduxToolKit/user/userThunks";
 import { AppDispatch } from "@/reduxToolKit/store";
-import { fetchCurrentSession } from "@/reduxToolKit/setUp/setUpThunk";
-import apiClient from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -89,47 +88,9 @@ export default function SigninPage() {
           return;
         }
 
-        // Check if academic session is set up
-        try {
-          const sessionResult = await dispatch(fetchCurrentSession()).unwrap();
-
-          // If session exists, redirect to dashboard
-          if (sessionResult && sessionResult.sessionDetails) {
-            router.push(routespath.DASHBOARD);
-          } else {
-            // No active session — check if any sessions exist at all
-            try {
-              const allSessionsResp = await apiClient.get(
-                `/api/proxy${routespath.API_GET_ALL_SESSIONS}`,
-              );
-              const sessions =
-                allSessionsResp?.data?.data || allSessionsResp?.data || [];
-              if (Array.isArray(sessions) && sessions.length > 0) {
-                router.push(routespath.DASHBOARD);
-              } else {
-                router.push("/setup");
-              }
-            } catch {
-              router.push(routespath.DASHBOARD);
-            }
-          }
-        } catch (sessionError: any) {
-          // If fetching current session fails, fallback to checking all sessions
-          try {
-            const allSessionsResp = await apiClient.get(
-              `/api/proxy${routespath.API_GET_ALL_SESSIONS}`,
-            );
-            const sessions =
-              allSessionsResp?.data?.data || allSessionsResp?.data || [];
-            if (Array.isArray(sessions) && sessions.length > 0) {
-              router.push(routespath.DASHBOARD);
-            } else {
-              router.push("/setup");
-            }
-          } catch {
-            router.push(routespath.DASHBOARD);
-          }
-        }
+        // Only a school with no sessions and no classes goes to setup.
+        // If the check cannot finish, go to the dashboard.
+        router.push((await schoolNeedsSetup()) === true ? "/setup" : routespath.DASHBOARD);
       } else {
         toast.error("Login failed. No token received.");
       }
