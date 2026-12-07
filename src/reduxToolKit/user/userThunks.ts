@@ -1,3 +1,4 @@
+import { schoolNeedsSetup } from "@/lib/schoolSetup";
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import apiClient, { setAuthToken, removeAuthToken } from "@/lib/api";
 import { tokenManager } from "@/lib/tokenManager";
@@ -291,71 +292,11 @@ export const loginUser = createAsyncThunk(
         if (isTeacher || isStudent) {
           redirectPath = pickRedirectPath(roles, "k12");
         } else {
-          redirectPath = routespath.DASHBOARD;
-          try {
-            const sessionResponse = (await Promise.race([
-              apiClient.get(`/api/proxy${routespath.API_GET_CURRENT_SESSION}`),
-              new Promise((_, reject) =>
-                setTimeout(
-                  () => reject(new Error("Session check timeout")),
-                  3000,
-                ),
-              ),
-            ])) as any;
-
-            if (
-              sessionResponse?.data?.success &&
-              sessionResponse?.data?.data?.sessionDetails
-            ) {
-              redirectPath = routespath.DASHBOARD;
-            } else {
-              try {
-                const allSessionsResponse = (await Promise.race([
-                  apiClient.get(`/api/proxy${routespath.API_GET_ALL_SESSIONS}`),
-                  new Promise((_, reject) =>
-                    setTimeout(
-                      () => reject(new Error("Sessions list check timeout")),
-                      3000,
-                    ),
-                  ),
-                ])) as any;
-                const sessions =
-                  allSessionsResponse?.data?.data ||
-                  allSessionsResponse?.data ||
-                  [];
-                if (Array.isArray(sessions) && sessions.length > 0) {
-                  redirectPath = routespath.DASHBOARD;
-                } else {
-                  redirectPath = "/setup";
-                }
-              } catch {
-                redirectPath = "/setup";
-              }
-            }
-          } catch {
-            try {
-              const allSessionsResponse = (await Promise.race([
-                apiClient.get(`/api/proxy${routespath.API_GET_ALL_SESSIONS}`),
-                new Promise((_, reject) =>
-                  setTimeout(
-                    () => reject(new Error("Sessions list check timeout")),
-                    3000,
-                  ),
-                ),
-              ])) as any;
-              const sessions =
-                allSessionsResponse?.data?.data ||
-                allSessionsResponse?.data ||
-                [];
-              if (Array.isArray(sessions) && sessions.length > 0) {
-                redirectPath = routespath.DASHBOARD;
-              } else {
-                redirectPath = "/setup";
-              }
-            } catch {
-              redirectPath = "/setup";
-            }
-          }
+          // Only a school with no sessions and no classes goes to setup.
+          // A slow or failed check must not send a set-up school back to
+          // the wizard, so anything but a clear "yes" means the dashboard.
+          redirectPath =
+            (await schoolNeedsSetup()) === true ? "/setup" : routespath.DASHBOARD;
         }
       }
 

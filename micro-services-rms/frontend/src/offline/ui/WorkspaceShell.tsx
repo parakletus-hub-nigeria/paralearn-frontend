@@ -17,20 +17,24 @@ import {
   PanelLeftClose,
   School,
   Upload,
-  WifiOff,
-} from "lucide-react";
+  WifiOff, ClipboardCheck } from "lucide-react";
 import { accountKey, db, type K12Session } from "../storage/db";
 import type { OfflineReadiness } from "./serviceWorker";
 import { plural, useOnline } from "./util";
 import { Brand } from "./Brand";
 
-export type Section = "batches" | "profile" | "template" | "guide";
+export type Section = "batches" | "profile" | "template" | "guide" | "results";
+
+/** Admin, principal and VP run batches and the school profile; everyone sends and checks marks */
+export const isSchoolLeader = (roles: string[] = []) =>
+  roles.some((r) => ["admin", "principal", "vp", "superadmin", "super-admin"].includes(String(r).toLowerCase()));
 
 const SECTION_LABEL: Record<Section, string> = {
   batches: "Result batches",
   profile: "School profile",
   template: "Result sheet template",
   guide: "Guide",
+  results: "Marks and approval",
 };
 
 /** The browser's install prompt, kept so "Install app" can be a visible button */
@@ -228,11 +232,13 @@ export default function WorkspaceShell({
   };
 
   const person = [session.user.firstName, session.user.lastName].filter(Boolean).join(" ") || session.user.email;
-  const nav: Array<{ hash: string; icon: typeof FileSpreadsheet; id: Section }> = [
+  const allNav: Array<{ hash: string; icon: typeof FileSpreadsheet; id: Section }> = [
     { hash: "#/", icon: FileSpreadsheet, id: "batches" },
     { hash: "#/profile", icon: School, id: "profile" },
     { hash: "#/template", icon: FileText, id: "template" },
+    { hash: "#/results", icon: ClipboardCheck, id: "results" },
   ];
+  const nav = allNav.filter((item) => isSchoolLeader(session.user.roles) || item.id === "results");
   const offline = offlineState(readiness);
   const here = section ? SECTION_LABEL[section] : "Result batches";
   // A batch has no section of its own; it lives under Result batches

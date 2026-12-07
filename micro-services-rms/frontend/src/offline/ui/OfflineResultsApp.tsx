@@ -30,7 +30,9 @@ import BatchView from "./BatchView";
 import GuidePage from "./GuidePage";
 import SchoolProfileForm from "./SchoolProfileForm";
 import TemplatePage from "./TemplatePage";
-import WorkspaceShell, { ConfirmDialog, type Section } from "./WorkspaceShell";
+import WorkspaceShell, { ConfirmDialog, isSchoolLeader, type Section } from "./WorkspaceShell";
+import { ApprovalSettingsPage, ClassResultsPage, MyWorkPage, SendMarksPage } from "./ResultsWork";
+import "./rms-work.css";
 import "./rms-workspace.css";
 
 /** Views live in the URL hash so they work offline, with no server round trip */
@@ -40,13 +42,23 @@ type View =
   | { kind: "profile" }
   | { kind: "template" }
   | { kind: "guide"; at?: string }
-  | { kind: "signin"; mode: "signin" | "create" };
+  | { kind: "signin"; mode: "signin" | "create" }
+  | { kind: "results" }
+  | { kind: "results-send"; classId: string; subjectId: string }
+  | { kind: "results-class"; classId: string }
+  | { kind: "results-settings" };
 
 function readView(): View {
   const h = window.location.hash;
   const batch = /^#\/batch\/([\w-]+)(\?new)?$/.exec(h);
   if (batch) return { kind: "batch", id: batch[1], fresh: !!batch[2] };
   if (h === "#/profile") return { kind: "profile" };
+  if (h === "#/results") return { kind: "results" };
+  if (h === "#/results/settings") return { kind: "results-settings" };
+  const send = /^#\/results\/send\/([\w-]+)\/([\w-]+)$/.exec(h);
+  if (send) return { kind: "results-send", classId: send[1], subjectId: send[2] };
+  const cls = /^#\/results\/class\/([\w-]+)$/.exec(h);
+  if (cls) return { kind: "results-class", classId: cls[1] };
   if (h === "#/template") return { kind: "template" };
   const guide = /^#\/guide(?:\/([\w-]+))?$/.exec(h);
   if (guide) return { kind: "guide", at: guide[1] };
@@ -491,7 +503,7 @@ export default function OfflineResultsApp() {
       if (revision !== sessionRevision.current) return;
       setSessionState(s);
       setProfile(resolved);
-      setProfileSetup(!!s && !p.schoolName);
+      setProfileSetup(!!s && !p.schoolName && isSchoolLeader(s.user.roles));
       setLoaded(true);
     });
     requestPersistentStorage();
@@ -514,7 +526,7 @@ export default function OfflineResultsApp() {
       if (revision !== sessionRevision.current) return;
       setSessionState(next);
       setProfile(resolved);
-      setProfileSetup(!!next && !stored.schoolName);
+      setProfileSetup(!!next && !stored.schoolName && isSchoolLeader(next.user.roles));
       setReSignIn(false);
       setLoaded(true);
       if (accountChanged && view.kind === "batch") go("#/");
@@ -557,7 +569,7 @@ export default function OfflineResultsApp() {
     if (revision !== sessionRevision.current) return;
 
     setProfile(resolved);
-    setProfileSetup(!current.schoolName);
+    setProfileSetup(!current.schoolName && isSchoolLeader(s.user.roles));
     setSessionState(s);
     setReSignIn(false);
     // Leave #/signin, #/create, or another account's #/batch behind so the workspace opens cleanly
@@ -619,10 +631,17 @@ export default function OfflineResultsApp() {
     return <Landing onSignIn={() => go("#/signin")} onCreate={() => go("#/create")} />;
   }
 
-  // The guide stays readable during first-run profile setup
-  const onProfile = view.kind !== "guide" && (profileSetup || view.kind === "profile");
+  // The guide and the results workflow stay open during first-run profile setup,
+  // so a principal who came only to approve or stamp is not held up
+  const leader = isSchoolLeader(session.user.roles);
+  const onProfile =
+    view.kind !== "guide" && !view.kind.startsWith("results") && (profileSetup || (view.kind === "profile" && leader));
+  // Teachers have no batches: their home is their results work
+  const resultsView = view.kind.startsWith("results") || (!leader && view.kind !== "guide" && !onProfile);
   const section: Section | null = onProfile
     ? "profile"
+    : resultsView
+      ? "results"
     : view.kind === "template"
       ? "template"
       : view.kind === "guide"
@@ -656,6 +675,16 @@ export default function OfflineResultsApp() {
             }}
           />
         </main>
+      ) : resultsView ? (
+        view.kind === "results-send" ? (
+          <SendMarksPage key={`${view.classId}:${view.subjectId}`} classId={view.classId} subjectId={view.subjectId} go={go} />
+        ) : view.kind === "results-class" ? (
+          <ClassResultsPage key={view.classId} classId={view.classId} profile={profile} go={go} />
+        ) : view.kind === "results-settings" && leader ? (
+          <ApprovalSettingsPage go={go} />
+        ) : (
+          <MyWorkPage go={go} />
+        )
       ) : view.kind === "guide" ? (
         <GuidePage key={view.at || "top"} startAt={view.at} signedIn onHome={() => go("#/")} />
       ) : view.kind === "template" ? (

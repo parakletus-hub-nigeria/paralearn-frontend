@@ -1,0 +1,26 @@
+/* Results work: subject sheets, form teacher, Exams & Records, approval. */
+.rms-work-section { margin-top: 28px; }
+.rms-work-section h2 { font-size: 1.15rem; font-weight: 700; color: var(--rms-ink); margin: 0 0 4px; }
+.rms-work-section > .rms-button, .rms-work-section > input[type="file"], .rms-work-section details { margin-top: 12px; }
+.rms-work-list { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--rms-line); border-radius: 12px; overflow: hidden; background: var(--rms-paper); }
+.rms-work-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rms-line); flex-wrap: wrap; }
+.rms-work-row:first-child { border-top: 0; }
+.rms-work-main { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.rms-work-main strong { font-size: 1rem; color: var(--rms-ink); }
+.rms-work-detail { font-size: 0.875rem; color: var(--rms-muted); }
+.rms-work-empty { margin-top: 12px; color: var(--rms-muted); }
+.rms-work-banner { display: block; margin-top: 16px; padding: 10px 14px; border-radius: 10px; }
+.rms-work-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rms-work-section > .rms-work-actions { margin-top: 12px; }
+.rms-work-issues { margin: 8px 0; padding-left: 20px; font-size: 0.9rem; color: var(--rms-muted); }
+.rms-work-issues.bad { color: var(--rms-bad); }
+.rms-work-steps { margin: 12px 0; padding-left: 22px; display: grid; gap: 6px; color: var(--rms-muted); }
+.rms-work-steps li.done { color: var(--rms-ok); font-weight: 600; }
+.rms-work-steps li.done::marker { content: "✓  "; }
+.rms-work-history { margin: 8px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--rms-muted); display: grid; gap: 4px; }
+.rms-work-note { position: fixed; inset: auto 16px 16px 16px; max-width: 560px; margin: 0 auto; padding: 16px; background: var(--rms-paper); border: 1px solid var(--rms-line); border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); display: grid; gap: 10px; z-index: 50; }
+.rms-work-note label { display: grid; gap: 8px; }
+.rms-work-stamp { display: block; max-width: 160px; max-height: 160px; margin: 12px 0; border: 1px dashed var(--rms-line); border-radius: 10px; padding: 8px; background: white; }
+.rms-work-picks { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.rms-work-picks label { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--rms-line); border-radius: 10px; cursor: pointer; }
+.rms-work-picks input { width: 18px; height: 18px; }

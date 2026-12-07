@@ -7,8 +7,8 @@ import {
   fetchStudentAssessments,
   syncOfflineSubmissions,
 } from "@/reduxToolKit/student/studentThunks";
-import { useGetStudentReportCardQuery } from "@/reduxToolKit/api/endpoints/reports";
-import { downloadStudentReportCardPdf } from "@/lib/reportPdf";
+import { useGetPublishedReportCardQuery } from "@/reduxToolKit/api/endpoints/reports";
+import ReportCardPaywallGuard from "@/components/finance/ReportCardPaywallGuard";
 import { useSessionsAndTerms } from "@/hooks/useSessionsAndTerms";
 import { StudentHeader } from "@/components/Student/StudentHeader";
 import {
@@ -74,7 +74,6 @@ export default function StudentDashboardPage() {
   const { sessionOptions, allTermOptions, getTermsForSession, currentSession, currentTerm } = useSessionsAndTerms();
   const [selectedSession, setSelectedSession] = useState("");
   const [selectedTerm, setSelectedTerm] = useState("");
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Auto-select current session/term
   useEffect(() => {
@@ -93,27 +92,15 @@ export default function StudentDashboardPage() {
     (user as any)?.studentProfile?.classId ||
     "";
 
-  const { data: reportCard, isLoading: reportLoading, isError: reportError } =
-    useGetStudentReportCardQuery(
-      { studentId, session: selectedSession, term: selectedTerm },
-      { skip: !studentId || !selectedSession || !selectedTerm || activeTab !== "reports" },
-    );
-
-  const handleDownloadPdf = async () => {
-    if (!studentId || !selectedSession || !selectedTerm) {
-      toast.error("Please select a session and term first");
-      return;
-    }
-    setDownloadingPdf(true);
-    try {
-      await downloadStudentReportCardPdf({ studentId, session: selectedSession, term: selectedTerm });
-      toast.success("Report card downloaded!");
-    } catch (e: any) {
-      toast.error(e?.message || "Failed to download report card");
-    } finally {
-      setDownloadingPdf(false);
-    }
-  };
+  // The student's report card for the term: only once the school publishes it.
+  const {
+    data: publishedCard,
+    isFetching: reportLoading,
+    error: reportError,
+  } = useGetPublishedReportCardQuery(
+    { studentId, session: selectedSession, term: selectedTerm },
+    { skip: !studentId || !selectedSession || !selectedTerm || activeTab !== "reports" },
+  );
 
   // Guard against React StrictMode double-invoke and repeated mounts
   const hasSyncedRef = useRef(false);
@@ -406,11 +393,9 @@ export default function StudentDashboardPage() {
                 selectedTerm={selectedTerm}
                 onSessionChange={(v) => { setSelectedSession(v); setSelectedTerm(""); }}
                 onTermChange={setSelectedTerm}
-                reportCard={reportCard}
+                publishedCard={publishedCard}
                 reportLoading={reportLoading}
                 reportError={reportError}
-                onDownload={handleDownloadPdf}
-                downloadingPdf={downloadingPdf}
               />
             ) : loading ? (
               <div className="flex flex-col items-center justify-center py-20" style={{ background: "rgba(255,255,255,0.12)", borderRadius: "var(--radius-xl)", border: "1px solid rgba(255,255,255,0.15)" }}>
@@ -713,13 +698,16 @@ type StudentReportCardTabProps = {
   selectedTerm: string;
   onSessionChange: (v: string) => void;
   onTermChange: (v: string) => void;
-  reportCard: any;
+  publishedCard?: { documentUrl: string; publishedAt: string | null } | undefined;
   reportLoading: boolean;
-  reportError: boolean;
-  onDownload: () => void;
-  downloadingPdf: boolean;
+  reportError: any;
 };
 
+/**
+ * The student's published report card for a term: the same PDF the school
+ * approved. Before publishing there is nothing to see; with fees owed, the
+ * fees notice.
+ */
 function StudentReportCardTab({
   sessionOptions,
   termOptions,
@@ -727,42 +715,12 @@ function StudentReportCardTab({
   selectedTerm,
   onSessionChange,
   onTermChange,
-  reportCard,
+  publishedCard,
   reportLoading,
   reportError,
-  onDownload,
-  downloadingPdf,
 }: StudentReportCardTabProps) {
-  const raw = reportCard?.data ?? reportCard;
-
-  // The grades API returns: { studentId, term, session, grades: { overall: {...}, [subjectId]: SubjectGrade }, student: {...} }
-  // When the student has no active enrollments/subjects, the backend returns overall.grade = 'N/A'
-  const data = raw;
-  const gradesMap: Record<string, any> = data?.grades ?? {};
-  const overall = gradesMap.overall;
-  const subjects: any[] = Object.entries(gradesMap)
-    .filter(([k]) => k !== "overall")
-    .map(([subjectId, grade]: [string, any]) => ({ subjectId, ...grade }));
-  const studentName = data?.student
-    ? `${data.student.firstName || ""} ${data.student.lastName || ""}`.trim()
-    : data?.studentName ?? "";
-  const average = overall?.percent ?? data?.summary?.average ?? data?.average ?? null;
-  const overallGrade = overall?.grade ?? data?.summary?.overallGrade ?? data?.overallGrade ?? null;
-  // grades API generates on-the-fly, no published status — treat data presence as availability
-  const isAvailable = !!data && (subjects.length > 0 || !!overall);
-  // 'N/A' grade means backend found no subjects/enrollments for this student — no real scores yet
-  const hasNoScores = subjects.length === 0 && (overallGrade === "N/A" || overall?.score === 0);
-
-  const getGradeStyle = (grade: string): React.CSSProperties => {
-    switch (grade?.toUpperCase()) {
-      case "A": case "A+": return { background: "var(--emerald-tint)", color: "var(--emerald-signal)" };
-      case "B": case "B+": return { background: "var(--cobalt-tint)", color: "var(--cobalt-signal)" };
-      case "C": case "C+": return { background: "var(--amber-tint)", color: "var(--amber-signal)" };
-      case "F": return { background: "var(--crimson-tint)", color: "var(--crimson-signal)" };
-      default: return { background: "var(--surface-muted)", color: "var(--foreground-muted)" };
-    }
-  };
-
+  const status: number | undefined = reportError?.status;
+  const paywallData = status === 402 ? (reportError?.data?.data ?? reportError?.data ?? {}) : null;
   const emptyCardStyle: React.CSSProperties = { background: "rgba(255,255,255,0.12)", borderRadius: "var(--radius-xl)", border: "1px solid rgba(255,255,255,0.15)" };
 
   return (
@@ -796,129 +754,64 @@ function StudentReportCardTab({
         </Select>
       </div>
 
-      {/* States */}
       {!selectedSession || !selectedTerm ? (
         <div className="p-12 text-center" style={emptyCardStyle}>
           <BookOpen className="w-14 h-14 mx-auto mb-4" style={{ color: "rgba(255,255,255,0.4)" }} />
           <p className="font-semibold text-lg" style={{ color: "white" }}>Select a session and term</p>
-          <p className="mt-1 text-sm" style={{ color: "rgba(255,255,255,0.65)" }}>Your report cards will appear here once you choose an academic period.</p>
+          <p className="mt-1 text-sm" style={{ color: "rgba(255,255,255,0.65)" }}>Your report card appears here once your school publishes it.</p>
         </div>
       ) : reportLoading ? (
         <div className="p-12 text-center" style={emptyCardStyle}>
           <div className="animate-spin rounded-full h-10 w-10 mx-auto mb-4" style={{ border: "3px solid rgba(255,255,255,0.2)", borderTopColor: "white" }} />
           <p className="font-medium" style={{ color: "white" }}>Loading your report card…</p>
         </div>
-      ) : reportError ? (
-        <div className="p-12 text-center" style={emptyCardStyle}>
-          <AlertCircle className="w-14 h-14 mx-auto mb-4" style={{ color: "var(--crimson-signal)" }} />
-          <p className="font-semibold text-lg" style={{ color: "white" }}>Could Not Load Report Card</p>
-          <p className="mt-1 text-sm max-w-sm mx-auto" style={{ color: "rgba(255,255,255,0.65)" }}>
-            There was a problem fetching your report card. Please try again or contact your school administrator.
-          </p>
-        </div>
-      ) : !isAvailable ? (
+      ) : paywallData ? (
+        <ReportCardPaywallGuard paywallData={paywallData}>
+          {/* Shape of a report card, blurred behind the fees notice */}
+          <div className="space-y-3" aria-hidden="true">
+            <div className="h-8 w-1/2 rounded bg-slate-300" />
+            <div className="h-4 w-1/3 rounded bg-slate-200" />
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div key={i} className="h-7 rounded bg-slate-200" />
+            ))}
+          </div>
+        </ReportCardPaywallGuard>
+      ) : status === 404 ? (
         <div className="p-12 text-center" style={emptyCardStyle}>
           <FileText className="w-14 h-14 mx-auto mb-4" style={{ color: "rgba(255,255,255,0.35)" }} />
-          <p className="font-semibold text-lg" style={{ color: "white" }}>No Report Card Available</p>
+          <p className="font-semibold text-lg" style={{ color: "white" }}>Not published yet</p>
           <p className="mt-1 text-sm max-w-sm mx-auto" style={{ color: "rgba(255,255,255,0.65)" }}>
-            No grades have been recorded for this period yet. Check back after your teacher submits scores.
+            Your report card for {selectedTerm} {selectedSession} has not been published by your school yet. Check back later, or choose another term above.
           </p>
         </div>
-      ) : hasNoScores ? (
+      ) : reportError || !publishedCard?.documentUrl ? (
         <div className="p-12 text-center" style={emptyCardStyle}>
-          <BarChart3 className="w-14 h-14 mx-auto mb-4" style={{ color: "rgba(255,255,255,0.35)" }} />
-          <p className="font-semibold text-lg" style={{ color: "white" }}>No Scores Recorded Yet</p>
+          <AlertCircle className="w-14 h-14 mx-auto mb-4" style={{ color: "var(--crimson-signal)" }} />
+          <p className="font-semibold text-lg" style={{ color: "white" }}>Could not load your report card</p>
           <p className="mt-1 text-sm max-w-sm mx-auto" style={{ color: "rgba(255,255,255,0.65)" }}>
-            Your teacher hasn't uploaded scores for this term yet. Report cards will appear here once scores are available.
+            Please try again, or ask your school if it continues.
           </p>
         </div>
       ) : (
         <div className="overflow-hidden" style={{ background: "rgba(255,255,255,0.95)", borderRadius: "var(--radius-xl)", border: "1px solid var(--border-fine)", boxShadow: "var(--shadow-card)" }}>
-          {/* Header */}
           <div className="p-5 sm:p-6 text-white" style={{ background: "var(--emerald-signal)" }}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-xl font-bold">{studentName || "Report Card"}</h3>
-                <p className="text-sm mt-0.5" style={{ color: "rgba(255,255,255,0.8)" }}>
-                  {selectedSession} • {selectedTerm}
-                </p>
-              </div>
-              <div className="flex flex-col sm:items-end gap-2">
-                {average != null && (
-                  <div className="flex items-center gap-2">
-                    <Trophy className="w-5 h-5" style={{ color: "rgba(255,255,255,0.8)" }} />
-                    <span className="text-2xl font-black">{Number(average).toFixed(1)}%</span>
-                  </div>
-                )}
-                {overallGrade && (
-                  <span className="px-3 py-1 text-sm font-bold" style={{ background: "rgba(255,255,255,0.2)", borderRadius: "var(--radius-xl)" }}>
-                    Grade: {overallGrade}
-                  </span>
-                )}
-              </div>
-            </div>
+            <h3 className="text-xl font-bold">Your report card is ready</h3>
+            <p className="text-sm mt-0.5" style={{ color: "rgba(255,255,255,0.85)" }}>
+              {selectedTerm} · {selectedSession}
+              {publishedCard.publishedAt ? ` · published ${new Date(publishedCard.publishedAt).toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" })}` : ""}
+            </p>
           </div>
-
-          {/* Subject scores */}
-          {subjects.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[400px]">
-                <thead>
-                  <tr style={{ background: "var(--surface-muted)", borderBottom: "1px solid var(--border-fine)" }}>
-                    <th className="text-left py-3 px-4 sm:px-5 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--foreground-muted)" }}>Subject</th>
-                    <th className="text-center py-3 px-3 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--foreground-muted)" }}>Score</th>
-                    <th className="text-center py-3 px-3 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--foreground-muted)" }}>Max</th>
-                    <th className="text-center py-3 px-3 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--foreground-muted)" }}>%</th>
-                    <th className="text-center py-3 px-3 text-xs font-bold uppercase tracking-wider" style={{ color: "var(--foreground-muted)" }}>Grade</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {subjects.map((subj: any, i: number) => {
-                    const name = subj.subjectName || subj.name || "—";
-                    const score = subj.score ?? subj.totalScore ?? "—";
-                    const max = subj.max ?? "—";
-                    const pct = subj.percent != null ? Number(subj.percent).toFixed(1) + "%" : "—";
-                    const grade = subj.grade ?? subj.letterGrade ?? "—";
-                    return (
-                      <tr
-                        key={i}
-                        style={{ borderBottom: "1px solid var(--border-fine)" }}
-                        onMouseEnter={e => (e.currentTarget.style.background = "var(--surface-muted)")}
-                        onMouseLeave={e => (e.currentTarget.style.background = "")}
-                      >
-                        <td className="py-3 px-4 sm:px-5 font-medium text-sm" style={{ color: "var(--foreground)" }}>{name}</td>
-                        <td className="py-3 px-3 text-center font-bold text-sm" style={{ color: "var(--foreground)" }}>{score}</td>
-                        <td className="py-3 px-3 text-center text-sm" style={{ color: "var(--foreground-muted)" }}>{max}</td>
-                        <td className="py-3 px-3 text-center text-sm" style={{ color: "var(--foreground-muted)" }}>{pct}</td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="inline-block px-2 py-0.5 text-xs font-bold" style={{ borderRadius: "var(--radius-xl)", ...getGradeStyle(grade) }}>
-                            {grade}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Download button */}
-          <div className="p-4 sm:p-5 flex flex-col gap-2" style={{ borderTop: "1px solid var(--border-fine)" }}>
-            <button
-              onClick={onDownload}
-              disabled={downloadingPdf || hasNoScores || subjects.length === 0}
-              className="w-full sm:w-auto h-11 font-semibold flex items-center justify-center gap-2 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{ background: "var(--emerald-signal)", borderRadius: "var(--radius-lg)", border: "none", paddingLeft: "1.5rem", paddingRight: "1.5rem" }}
-              onMouseEnter={e => { if (!downloadingPdf && subjects.length > 0) e.currentTarget.style.opacity = "0.9"; }}
-              onMouseLeave={e => (e.currentTarget.style.opacity = "1")}
+          <div className="p-4 sm:p-5">
+            <a
+              href={publishedCard.documentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto h-11 font-semibold inline-flex items-center justify-center gap-2 text-white px-6"
+              style={{ background: "var(--emerald-signal)", borderRadius: "var(--radius-lg)" }}
             >
               <Download className="w-4 h-4" />
-              {downloadingPdf ? "Downloading…" : "Download PDF"}
-            </button>
-            {subjects.length === 0 && (
-              <p className="text-xs" style={{ color: "var(--foreground-muted)" }}>PDF available once subject scores are recorded.</p>
-            )}
+              Open report card (PDF)
+            </a>
           </div>
         </div>
       )}

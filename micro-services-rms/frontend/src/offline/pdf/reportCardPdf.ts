@@ -29,6 +29,8 @@ export interface CardContext {
   session: string;
   branding: CardBranding;
   generatedOn?: Date;
+  /** Set once a school leader has approved the class: the stamp is drawn in the stamp box */
+  approval?: { stamp: CardBranding["logo"]; approvedBy: string; approvedOn: string } | null;
 }
 
 const A4 = { w: 595.28, h: 841.89 };
@@ -251,7 +253,7 @@ function fitSize(font: PDFFont, value: string, max: number, min: number, maxWidt
   return size >= min ? size : null;
 }
 
-function drawCard(page: PDFPage, fonts: Fonts, logo: PDFImage | null, student: StudentResult, cls: ClassResult, ctx: CardContext) {
+function drawCard(page: PDFPage, fonts: Fonts, logo: PDFImage | null, student: StudentResult, cls: ClassResult, ctx: CardContext, stampImage: PDFImage | null = null) {
   // The school colour fills bars and tints; text in or on it uses readable versions (see schoolColour.ts)
   const colours = cardColours(ctx.branding.color);
   const accent = hexToRgb(colours.fill);
@@ -507,8 +509,20 @@ function drawCard(page: PDFPage, fonts: Fonts, logo: PDFImage | null, student: S
     text(page, "Signature and date", x + 8, y - 73, LABEL, fonts.regular, MUTED);
     if (stamp) {
       const sx = x + commentW - 8 - stampW;
-      box(page, sx, y - 8, stampW, commentH - 16, { border: MUTED, dash: [2, 2] });
-      text(page, "School stamp", sx, y - commentH / 2 - 2, LABEL, fonts.regular, MUTED, "center", stampW);
+      const sh = commentH - 16;
+      if (stampImage) {
+        const scale = Math.min(stampW / stampImage.width, sh / stampImage.height);
+        const w = stampImage.width * scale;
+        const h = stampImage.height * scale;
+        page.drawImage(stampImage, { x: sx + (stampW - w) / 2, y: y - 8 - sh + (sh - h) / 2, width: w, height: h });
+      } else {
+        box(page, sx, y - 8, stampW, sh, { border: MUTED, dash: [2, 2] });
+        text(page, "School stamp", sx, y - commentH / 2 - 2, LABEL, fonts.regular, MUTED, "center", stampW);
+      }
+      if (ctx.approval) {
+        const line = fit(fonts.regular, `Approved by ${ctx.approval.approvedBy}, ${ctx.approval.approvedOn}`, LABEL, bodyW);
+        text(page, line, x + 8, y - 60, LABEL, fonts.regular, INK);
+      }
     }
   });
 
@@ -587,10 +601,11 @@ export async function buildReportCardsPdf(
     }
   }
   const logo = await embedLogo(doc, ctx.branding.logo);
+  const stampImage = ctx.approval ? await embedLogo(doc, ctx.approval.stamp) : null;
 
   students.forEach((student, i) => {
     const page = doc.addPage([A4.w, A4.h]);
-    drawCard(page, fonts, logo, student, cls, ctx);
+    drawCard(page, fonts, logo, student, cls, ctx, stampImage);
     onPage?.(i + 1, students.length);
   });
   return doc.save({ useObjectStreams: true });

@@ -7,7 +7,7 @@ import { AdminReportsPage } from "@/components/RMS/AdminReportsPage";
 const ReportCardRender = () => {
   return (
     <ProtectedRoute>
-      <RoleGuard allow={["admin", "principal", "vp", "teacher"]}>
+      <RoleGuard allow={["admin", "principal", "vp"]}>
         <SideBar>
           <AdminReportsPage />
         </SideBar>
