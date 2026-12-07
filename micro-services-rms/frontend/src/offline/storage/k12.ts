@@ -581,3 +581,30 @@ export async function registerSchool(input: NewSchoolAccount): Promise<{ session
   const session = await signIn({ subdomain, email: input.email, password: input.password });
   return { session, subdomain, changed: subdomain !== domain };
 }
+
+/**
+ * A signed-in call to K12 with an optional JSON or form body; renews an expired token once.
+ * Returns the response's `data` (or the whole body when there is none).
+ */
+export async function k12Request<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
+  const send = async (s: K12Session) => {
+    const headers: Record<string, string> = { authorization: `Bearer ${s.accessToken}`, "x-tenant-subdomain": s.subdomain };
+    if (init.json !== undefined) headers["content-type"] = "application/json";
+    try {
+      return await fetch(`${K12}${path}`, {
+        method: init.method || (init.json !== undefined || init.form ? "POST" : "GET"),
+        credentials: "same-origin",
+        headers,
+        body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
+      });
+    } catch {
+      throw new K12Error("No connection to ParaLearn. Try again when you're online.");
+    }
+  };
+  let res = await send(await freshSession());
+  if (res.status === 401) res = await send(await freshSession(true));
+  if (res.status === 401) throw new K12Error("Your ParaLearn sign-in has expired. Sign in again to continue.", 401, true);
+  if (!res.ok) throw new K12Error(await errorMessage(res, `ParaLearn could not do that (error ${res.status}).`), res.status);
+  const body = await res.json().catch(() => null);
+  return unwrapData(body) as T;
+}
