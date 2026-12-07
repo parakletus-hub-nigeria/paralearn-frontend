@@ -28,6 +28,7 @@ export const GUIDE_SECTIONS = [
   { id: "warnings", label: "6. Check the warnings" },
   { id: "cards", label: "7. Report cards" },
   { id: "send", label: "8. Send to ParaLearn" },
+  { id: "approval", label: "Marks and approval (online)" },
   { id: "card", label: "What's on the card" },
   { id: "maths", label: "How results are worked out" },
   { id: "fix", label: "Fixing a mistake" },
@@ -46,6 +47,13 @@ const ROUTE = [
   { id: "warnings", title: "Check warnings", who: "Office" },
   { id: "cards", title: "Print report cards", who: "Office" },
   { id: "send", title: "Scores to ParaLearn", who: "Automatic" },
+];
+
+const APPROVAL_ROUTE = [
+  { who: "Subject teacher", does: "Sends the filled sheet for each class they teach" },
+  { who: "Form teacher", does: "Accepts or sends back each subject, then computes the results" },
+  { who: "Exams & Records", does: "Checks the results, passes them or sends them back" },
+  { who: "Admin, principal or VP", does: "Approves, and the school stamp goes on every card" },
 ];
 
 const GRADES = [
@@ -157,6 +165,18 @@ const PROBLEMS: Array<{ q: string; a: React.ReactNode }> = [
   {
     q: "A name with Yoruba or Igbo letters looks wrong on the card.",
     a: "Letters such as ọ, ẹ, ṣ and á print as they are typed in the sheet. If one looks wrong, check how it was typed in Excel.",
+  },
+  {
+    q: "Approve and stamp is greyed out.",
+    a: "The school stamp hasn't been uploaded yet. In Marks and approval, open Stamp and Exams & Records and upload it.",
+  },
+  {
+    q: "A teacher can't send marks, or can't see their class.",
+    a: "If the button is greyed out, the class has gone to Exams & Records or been approved: ask the form teacher. If the class or subject is missing, the teacher isn't assigned to it in ParaLearn: set it in the ParaLearn portal.",
+  },
+  {
+    q: "\"This looks like a English Language sheet, not Mathematics.\"",
+    a: "The file chosen is for a different subject. Choose the sheet for the subject you clicked Send marks on.",
   },
   {
     q: "We changed a student's name in ParaLearn.",
@@ -321,6 +341,21 @@ export default function GuidePage({
             </a>
             .
           </p>
+          <Note title="Want teachers to send their own marks, with a check and a stamp?">
+            Use{" "}
+            <a
+              href="#/guide/approval"
+              className="rg-link"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("approval");
+              }}
+            >
+              Marks and approval
+            </a>
+            : subject teachers send their sheets online, the form teacher computes, Exams &amp; Records check, and the principal approves and
+            stamps.
+          </Note>
         </Section>
 
         <Section id="before" title="Before you start">
@@ -366,6 +401,10 @@ export default function GuidePage({
               Type the <strong>Email address</strong> and <strong>Password</strong> of your school&apos;s ParaLearn admin account, then sign in.
             </li>
           </ol>
+          <p>
+            Teachers, Exams &amp; Records staff, the principal and the VP sign in the same way, with their own ParaLearn login. Teachers see only{" "}
+            <strong>Marks and approval</strong>, with just their own classes and subjects.
+          </p>
           <h3>If your school isn&apos;t on ParaLearn yet</h3>
           <ol className="rg-steps">
             <li>
@@ -837,6 +876,178 @@ export default function GuidePage({
             </li>
             <li>Signing out keeps your batches on the laptop. Any batch not yet sent goes after you sign in again.</li>
           </ul>
+        </Section>
+
+        <Section id="approval" who="Everyone" when="Online. Each person on their own login." title="Marks and approval: send, check, approve and stamp">
+          <p>
+            Instead of collecting every Excel file on the office laptop, each teacher can send their own marks online. The results then pass
+            through a check and an approval before the cards are printed with the school stamp. Open <B>Marks and approval</B> from the menu.
+            Everyone sees only the work that is theirs to do.
+          </p>
+          <ol className="rg-route is-four">
+            {APPROVAL_ROUTE.map((r, i) => (
+              <li key={r.who}>
+                <span>
+                  <span className="rg-route-n">{i + 1}</span>
+                  <strong>{r.who}</strong>
+                  <small>{r.does}</small>
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          <h3>Before the first term: the stamp and Exams &amp; Records</h3>
+          <p>
+            The admin, principal or VP opens <B>Marks and approval</B>, then <B>Stamp and Exams &amp; Records</B>.
+          </p>
+          <ol className="rg-steps">
+            <li>
+              Click <B>Upload the stamp</B> and choose a clear picture of the school stamp, as a PNG or JPG under 2 MB. A PNG with a see-through
+              background looks best. Results can&apos;t be approved until there is a stamp.
+            </li>
+            <li>
+              Under <strong>Exams &amp; Records</strong>, tick the staff who check results, then click <B>Save</B>. While nobody is ticked, the
+              admin, principal and VP do the check themselves.
+            </li>
+          </ol>
+          <p>
+            Form teachers and subject teachers come from ParaLearn: the form teacher is the class teacher set for the class, and subject teachers
+            are the teachers assigned to each subject. If someone can&apos;t see a class they should, set it up in the ParaLearn portal.
+          </p>
+
+          <h3>Subject teacher: send your marks</h3>
+          <ol className="rg-steps">
+            <li>
+              Fill in the Excel sheet for the class and subject, as in{" "}
+              <a
+                href="#/guide/teachers"
+                className="rg-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection("teachers");
+                }}
+              >
+                For teachers
+              </a>
+              .
+            </li>
+            <li>
+              Under <strong>Subjects you teach</strong>, click <B>Send marks</B> beside the class.
+            </li>
+            <li>
+              Choose the filled file. The app checks it first: it shows how many students have marks, lists anything to look at, and stops you if
+              the sheet is for a different subject.
+            </li>
+            <li>
+              Click <B>Send to the form teacher</B>. The class now shows <strong>Sent, waiting for the form teacher</strong>.
+            </li>
+          </ol>
+          <p>
+            Found a mistake? Click <B>Send again</B> with the corrected file. You can do this until the form teacher sends the class on. If the
+            form teacher sends your sheet back, their note says what to fix.
+          </p>
+
+          <h3>Form teacher: accept, compute and send on</h3>
+          <ol className="rg-steps">
+            <li>
+              Under <strong>Your form class</strong>, click <B>Open</B>. Every subject for the class is listed with who sent it and how many
+              students have marks.
+            </li>
+            <li>
+              For each subject, click <B>Accept</B>, or <B>Send back</B> with a note saying what is wrong. The note goes to the subject teacher.
+            </li>
+            <li>
+              When the subjects are accepted, click <B>Compute results</B>. It works out totals, averages, grades and positions from the accepted
+              subjects. Click <B>Look at the cards</B> to see them before anyone else does.
+            </li>
+            <li>
+              Click <B>Send to Exams &amp; Records</B>. From now on the subject sheets are locked.
+            </li>
+          </ol>
+          <p>
+            If a subject is resent after you compute, the app asks you to <B>Compute again</B> before sending.
+          </p>
+
+          <h3>Exams &amp; Records: check</h3>
+          <ol className="rg-steps">
+            <li>
+              Under <strong>Classes to check</strong>, click <B>Check</B>, then <B>Look at the cards</B>.
+            </li>
+            <li>
+              Click <B>Pass the check</B>, or <B>Send back</B> with a note. A class sent back goes to the form teacher.
+            </li>
+          </ol>
+
+          <h3>Admin, principal or VP: approve and stamp</h3>
+          <ol className="rg-steps">
+            <li>
+              Under <strong>Classes to approve</strong>, click <B>Approve</B>, then <B>Look at the cards</B>.
+            </li>
+            <li>
+              Click <B>Approve and stamp</B>, or <B>Send back</B> with a note to the form teacher.
+            </li>
+            <li>
+              Once approved, anyone working on the class can click <B>Download stamped cards</B>. Each card carries the school stamp and{" "}
+              <strong>Approved by</strong> with the name and date.
+            </li>
+          </ol>
+
+          <h3>Where a class is</h3>
+          <div className="rg-table-wrap">
+            <table className="rg-table">
+              <thead>
+                <tr>
+                  <th scope="col">The class says</th>
+                  <th scope="col">What it means</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <strong>Collecting subject marks</strong>
+                  </td>
+                  <td>Subject teachers are still sending, or the form teacher is accepting.</td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>Computed, not sent yet</strong>
+                  </td>
+                  <td>The form teacher has computed but not sent the results to Exams &amp; Records.</td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>With Exams &amp; Records</strong>
+                  </td>
+                  <td>Waiting for the check. Subject sheets are locked.</td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>Waiting for approval</strong>
+                  </td>
+                  <td>Passed the check. Waiting for the admin, principal or VP.</td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>Approved and stamped</strong>
+                  </td>
+                  <td>Done. The stamped cards can be downloaded.</td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>Sent back to the form teacher</strong>
+                  </td>
+                  <td>Read the note under <strong>What happened so far</strong>, fix, compute again and send again.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Every step is recorded with who did it and when, under <strong>What happened so far</strong> on the class page.
+          </p>
+          <Note tone="warn" title="Found a mistake after approval?">
+            The admin, principal or VP clicks <B>Reopen to fix a mistake</B> and writes what is wrong. The class goes back to the form teacher,
+            and it must be checked and approved again. Print the cards again once it is.
+          </Note>
         </Section>
 
         <Section id="card" title="What's on the report card">

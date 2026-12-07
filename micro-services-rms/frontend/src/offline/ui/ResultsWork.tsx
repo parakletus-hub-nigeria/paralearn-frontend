@@ -285,7 +285,7 @@ export function SendMarksPage({ classId, subjectId, go }: { classId: string; sub
       )}
       <section className="rms-work-section">
         <h2>1. Choose the filled sheet</h2>
-        <p className="rms-section-sub">Use the Excel sheet for this class and subject (from Score sheets). The marks are checked before anything is sent.</p>
+        <p className="rms-section-sub">Use the Excel sheet for this class and subject that the school office gave you. The marks are checked before anything is sent.</p>
         <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       </section>
       {picked && (
