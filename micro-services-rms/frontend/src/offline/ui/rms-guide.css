@@ -242,6 +242,17 @@
   text-align: center;
   padding: 0 4px;
 }
+/* The shorter route in Marks and approval: four steps, not links */
+.rg-route.is-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.rg-route.is-four::before {
+  left: 12.5%;
+  right: 12.5%;
+}
+.rg-route li > span {
+  display: block;
+}
 .rg-route a {
   display: block;
   color: inherit;
@@ -475,7 +486,8 @@
   .rg-page.rms-page {
     padding: 22px 16px 48px;
   }
-  .rg-route {
+  .rg-route,
+  .rg-route.is-four {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0;
     padding-top: 4px;
