@@ -108,7 +108,8 @@ export const validateGender = (gender: string): boolean => {
 };
 
 // --- Helper: Validate a complete row object ---
-// Requires email, firstName, lastName. Extra requirements based on type
+// Requires firstName and lastName; students also need a class and gender.
+// Email and date of birth are optional (checked only when filled in).
 export const validateUserRow = (row: any, rowIndex: number, uploadType: "student" | "teacher", existingEmails: Set<string>) => {
   // ── Normalized key lookup ──
   // Strip spaces, underscores, hyphens and lowercase all keys so that
@@ -127,7 +128,10 @@ export const validateUserRow = (row: any, rowIndex: number, uploadType: "student
   const getLastName = () => norm("lastname") || norm("surname") || norm("last");
   const getEmail = () => norm("email") || norm("emailaddress") || norm("mail");
 
-  const isEmailValid = validateEmail(getEmail());
+  // Email is optional, as in the backend: a blank one gets a generated login.
+  // Anything typed in must still be a valid email.
+  const hasEmail = String(getEmail()).trim() !== "";
+  const isEmailValid = !hasEmail || validateEmail(getEmail());
   const isFirstNameValid = validateName(getFirstName());
   const isLastNameValid = validateName(getLastName());
 
@@ -139,14 +143,15 @@ export const validateUserRow = (row: any, rowIndex: number, uploadType: "student
   else if (!isLastNameValid) errorMsg = "Invalid Last Name";
 
   // Check against duplicate emails if we have them and it's otherwise valid
-  if (isValid && existingEmails && existingEmails.has(String(getEmail()).toLowerCase().trim())) {
+  if (isValid && hasEmail && existingEmails && existingEmails.has(String(getEmail()).toLowerCase().trim())) {
     isValid = false;
     errorMsg = "Email already in use";
   }
 
   // Student specific validation
   if (uploadType === "student") {
-    const isDobValid = validateDateOfBirth(getDob());
+    // Date of birth is optional, as for teachers, but must be valid when given
+    const isDobValid = String(getDob()).trim() === "" || validateDateOfBirth(getDob());
     const isGenderValid = validateGender(getGender());
     const isClassValid = !!(getClass() && String(getClass()).trim() !== "");
 
