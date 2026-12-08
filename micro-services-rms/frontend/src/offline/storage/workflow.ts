@@ -46,6 +46,9 @@ export interface MyWork {
   isApprover: boolean;
   isExamsOfficer: boolean;
   hasStamp: boolean;
+  /** Any teacher can work on any class; leaders too. */
+  canDoTeacherWork?: boolean;
+  allClasses?: Array<{ classId: string; className: string; review: { status: ReviewStatus; returnNote: string | null } | null; assigned: boolean }>;
   formClasses: Array<{ classId: string; className: string; review: { status: ReviewStatus; returnNote: string | null } | null }>;
   subjectClasses: Array<{
     classId: string;
@@ -62,14 +65,26 @@ export interface HistoryEntry {
   by: string;
   action: string;
   note: string | null;
+  /** leader, form teacher, subject teacher or unassigned teacher */
+  capacity?: string | null;
+}
+
+export interface ActivityEntry {
+  at: string;
+  action: string;
+  by: string;
+  capacity: string | null;
+  subjectId: string | null;
+  note: string | null;
 }
 
 export interface ClassBoard {
   session: string;
   term: string;
   class: { id: string; name: string };
-  permissions: { isFormTeacher: boolean; canManage: boolean; canQualityCheck: boolean; canApprove: boolean; uploadSubjectIds: string[] };
+  permissions: { isFormTeacher: boolean; canManage: boolean; canQualityCheck: boolean; canApprove: boolean; uploadSubjectIds: string[]; assignedSubjectIds?: string[] };
   hasStamp: boolean;
+  activity?: ActivityEntry[];
   subjects: Array<{ subjectId: string; subjectName: string; submission: SubmissionInfo | null }>;
   review: {
     status: ReviewStatus;

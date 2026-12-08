@@ -238,7 +238,9 @@ export default function WorkspaceShell({
     { hash: "#/template", icon: FileText, id: "template" },
     { hash: "#/results", icon: ClipboardCheck, id: "results" },
   ];
-  const nav = allNav.filter((item) => isSchoolLeader(session.user.roles) || item.id === "results");
+  const nav = allNav.filter(
+    (item) => isSchoolLeader(session.user.roles) || item.id === "results" || item.id === "template",
+  );
   const offline = offlineState(readiness);
   const here = section ? SECTION_LABEL[section] : "Result batches";
   // A batch has no section of its own; it lives under Result batches
