@@ -947,6 +947,13 @@ export default function GuidePage({
             form teacher sends your sheet back, their note says what to fix.
           </p>
 
+          <Note title="Covering for another teacher">
+            Any teacher can do these steps for any class and subject: send marks, accept or send back a sheet, compute, and send the
+            results to Exams &amp; Records. Find the class under <strong>All classes</strong> and click <B>Open</B>. Each step is recorded
+            with your name and whether the class is yours, under <strong>Who did what (audit)</strong>. The Exams &amp; Records check,
+            approving, stamping and reopening stay with the school leaders.
+          </Note>
+
           <h3>Form teacher: accept, compute and send on</h3>
           <ol className="rg-steps">
             <li>

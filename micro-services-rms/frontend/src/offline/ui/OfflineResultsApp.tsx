@@ -636,8 +636,10 @@ export default function OfflineResultsApp() {
   const leader = isSchoolLeader(session.user.roles);
   const onProfile =
     view.kind !== "guide" && !view.kind.startsWith("results") && (profileSetup || (view.kind === "profile" && leader));
-  // Teachers have no batches: their home is their results work
-  const resultsView = view.kind.startsWith("results") || (!leader && view.kind !== "guide" && !onProfile);
+  // Teachers have no batches: their home is their results work. They can still
+  // open the result sheet template to download Excel sheets for any class.
+  const resultsView =
+    view.kind.startsWith("results") || (!leader && view.kind !== "guide" && view.kind !== "template" && !onProfile);
   const section: Section | null = onProfile
     ? "profile"
     : resultsView

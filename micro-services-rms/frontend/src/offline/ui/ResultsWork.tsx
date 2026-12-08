@@ -96,6 +96,25 @@ function Row({ title, detail, tone, status, action }: { title: string; detail?: 
 
 // ── My work: what this person has to do ─────────────────────────────────────
 
+const ACTIVITY_WORDS: Record<string, string> = {
+  send_marks: "sent subject marks",
+  accept_sheet: "accepted a subject sheet",
+  return_sheet: "sent a subject sheet back",
+  compute: "computed the results",
+  submit: "sent the results to Exams & Records",
+  qa_pass: "passed the quality check",
+  qa_return: "sent the results back",
+  approve: "approved and stamped the results",
+  approval_return: "sent the results back",
+  reopen: "reopened the approved results",
+};
+
+function capacityWords(capacity: string | null | undefined): string {
+  if (capacity === "unassigned teacher") return "not assigned to this class";
+  if (capacity === "leader") return "school leader";
+  return capacity ?? "";
+}
+
 export function MyWorkPage({ go }: { go: Go }) {
   const work = useLoad<MyWork>(() => getMyWork(), []);
   const leader = !!work.data && (work.data.isApprover || work.data.isExamsOfficer);
@@ -191,7 +210,24 @@ export function MyWorkPage({ go }: { go: Go }) {
         </section>
       )}
 
-      {!w.subjectClasses.length && !w.formClasses.length && !w.isApprover && !w.isExamsOfficer && (
+      {w.canDoTeacherWork && !!w.allClasses?.length && (
+        <section className="rms-work-section">
+          <h2>All classes</h2>
+          <p className="rms-section-sub">
+            Any teacher can send marks, accept or send back sheets, compute and send results on for any class.
+            Everything you do is recorded with your name, and whether the class is yours.
+          </p>
+          <ul className="rms-work-list">
+            {w.allClasses.map((c) => (
+              <Row key={c.classId} title={`${c.className}${c.assigned ? " · yours" : ""}`}
+                status={c.review ? REVIEW_WORDS[c.review.status] : "Collecting subject marks"} tone={reviewTone(c.review?.status)}
+                action={<button className="rms-button" onClick={() => go(`#/results/class/${c.classId}`)}>Open</button>} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!w.subjectClasses.length && !w.formClasses.length && !w.allClasses?.length && !w.isApprover && !w.isExamsOfficer && (
         <p className="rms-work-empty">
           You have no classes or subjects for {w.term}. Ask the school admin to give you your classes and subjects on ParaLearn.
         </p>
@@ -285,7 +321,11 @@ export function SendMarksPage({ classId, subjectId, go }: { classId: string; sub
       )}
       <section className="rms-work-section">
         <h2>1. Choose the filled sheet</h2>
-        <p className="rms-section-sub">Use the Excel sheet for this class and subject that the school office gave you. The marks are checked before anything is sent.</p>
+        <p className="rms-section-sub">
+          Use the Excel sheet for this class and subject. No sheet yet?{" "}
+          <button type="button" className="rms-link" onClick={() => go("#/template")}>Download it here</button>.
+          The marks are checked before anything is sent.
+        </p>
         <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       </section>
       {picked && (
@@ -508,12 +548,28 @@ export function ClassResultsPage({ classId, profile, go }: { classId: string; pr
         {p.canApprove && status === "awaiting_approval" && !b.hasStamp && (
           <p className="rms-work-detail">Upload the school stamp first: <a className="rms-link" href="#/results/settings" onClick={(e) => { e.preventDefault(); go("#/results/settings"); }}>Stamp and Exams &amp; Records</a>.</p>
         )}
-        {r?.history?.length ? (
+        {b.activity?.length ? (
+          <details>
+            <summary>Who did what (audit)</summary>
+            <ul className="rms-work-history">
+              {b.activity.map((a, i) => {
+                const subject = a.subjectId ? b.subjects.find((x) => x.subjectId === a.subjectId)?.subjectName : null;
+                return (
+                  <li key={i}>
+                    {when(a.at)}: {a.by} {ACTIVITY_WORDS[a.action] ?? a.action}{subject ? ` (${subject})` : ""}
+                    {a.note ? ` “${a.note}”` : ""}{" "}
+                    {a.capacity === "unassigned teacher" ? <span className="rms-status warn">{capacityWords(a.capacity)}</span> : a.capacity ? `· ${capacityWords(a.capacity)}` : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        ) : r?.history?.length ? (
           <details>
             <summary>What happened so far</summary>
             <ul className="rms-work-history">
               {[...r.history].reverse().map((h, i) => (
-                <li key={i}>{when(h.at)}: {h.by} {h.action}{h.note ? ` (“${h.note}”)` : ""}</li>
+                <li key={i}>{when(h.at)}: {h.by} {h.action}{h.note ? ` (“${h.note}”)` : ""}{h.capacity ? ` · ${capacityWords(h.capacity)}` : ""}</li>
               ))}
             </ul>
           </details>

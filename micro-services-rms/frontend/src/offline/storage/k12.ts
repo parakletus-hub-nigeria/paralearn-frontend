@@ -290,7 +290,8 @@ export async function fetchStudentRoster(): Promise<ImportedRoster> {
   }
   let session = await freshSession();
 
-  // 1. Load school classes (GET /classes — same call as Core RMS; fall back to teacher's assigned classes on 403)
+  // 1. Load school classes (GET /classes — same call as Core RMS). Teachers get a 403 there;
+  // any teacher may prepare sheets for any class, so they get every class from the lookup instead.
   let rawClasses: unknown[] = [];
   try {
     const res = await getCoreJson("/classes", session, "class list");
@@ -298,7 +299,7 @@ export async function fetchStudentRoster(): Promise<ImportedRoster> {
     rawClasses = extractArray(res.body) ?? [];
   } catch (err) {
     if (err instanceof K12Error && err.status === 403) {
-      const teacherRes = await getCoreJson(`/classes/teacher/${encodeURIComponent(session.user.id)}`, session, "assigned classes");
+      const teacherRes = await getCoreJson("/classes/lookup", session, "class list");
       session = teacherRes.session;
       rawClasses = extractArray(teacherRes.body) ?? [];
     } else {
