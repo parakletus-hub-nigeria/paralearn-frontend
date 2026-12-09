@@ -334,16 +334,36 @@ export type PromotionStudentPreview = {
   studentId: string;
   studentName: string;
   studentIdNumber?: string;
-  action: "promote" | "graduate" | "repeat" | string;
+  /** "decide": the class names do not show where this student goes; the admin chooses. */
+  action: "promote" | "graduate" | "repeat" | "decide" | string;
   targetClassId?: string;
   targetClassName?: string;
   overrideTargetClassId?: string;
+  /** Why the suggestion is what it is (no scores, low average, several next classes). */
+  note?: string;
+  /** Already moved for the new session: a new run skips them. */
+  alreadyProcessed?: boolean;
 };
 
 export type PromotionClassPreview = {
   fromClass: { id: string; name: string };
   toClass: { id: string; name: string } | null;
+  /** promote, create (the next class will be created), graduate or decide */
+  nextStep?: string;
+  decisionReason?: string;
   students: PromotionStudentPreview[];
+};
+
+export type PromotionResult = {
+  promoted: number;
+  repeated: number;
+  graduated: number;
+  left?: number;
+  skipped?: number;
+  undecided?: number;
+  failed: number;
+  createdClasses?: string[];
+  errors: Array<{ studentId: string; name: string; error: string }>;
 };
 
 export type PromotionPreviewResponse = {
@@ -374,21 +394,19 @@ export const previewSchoolPromotion = createAsyncThunk(
           toClass: cls.nextClassName
             ? { id: cls.nextClassId || "", name: cls.nextClassName }
             : null,
+          nextStep: cls.nextStep,
+          decisionReason: cls.decisionReason,
           students: (cls.students || []).map((student: any) => {
-            let action = "repeat";
-            if (
-              student.recommendedAction === "promoted" ||
-              student.recommendedAction === "promote"
-            ) {
-              action = "promote";
-            } else if (
-              student.recommendedAction === "graduated" ||
-              student.recommendedAction === "graduate"
-            ) {
-              action = "graduate";
-            } else if (student.recommendedAction === "repeated") {
-              action = "repeat";
-            }
+            const r = student.recommendedAction;
+            // Anything unexpected is left for the admin, never quietly held back
+            const action =
+              r === "promoted" || r === "promote"
+                ? "promote"
+                : r === "graduated" || r === "graduate"
+                  ? "graduate"
+                  : r === "repeated" || r === "repeat"
+                    ? "repeat"
+                    : "decide";
 
             return {
               studentId: student.id,
@@ -396,31 +414,25 @@ export const previewSchoolPromotion = createAsyncThunk(
               action,
               targetClassId: cls.nextClassId || undefined,
               targetClassName: cls.nextClassName || undefined,
+              note: student.note || undefined,
+              alreadyProcessed: !!student.alreadyProcessed,
             };
           }),
         };
       });
 
-      let totalPromote = 0;
-      let totalRepeat = 0;
-      let totalGraduate = 0;
-
+      const summary: Record<string, number> = { promote: 0, repeat: 0, graduate: 0, decide: 0, done: 0 };
       mappedClasses.forEach((c: any) => {
         c.students.forEach((s: any) => {
-          if (s.action === "promote") totalPromote++;
-          else if (s.action === "repeat") totalRepeat++;
-          else if (s.action === "graduate") totalGraduate++;
+          if (s.alreadyProcessed) summary.done++;
+          else if (s.action in summary) summary[s.action]++;
         });
       });
 
       return {
         classes: mappedClasses,
         totalStudents: data.totalStudents || 0,
-        summary: {
-          promote: totalPromote,
-          repeat: totalRepeat,
-          graduate: totalGraduate,
-        },
+        summary,
       };
     } catch (e: any) {
       return rejectWithValue(
@@ -445,7 +457,7 @@ export const executeSchoolPromotion = createAsyncThunk(
         "/api/proxy/student-progression/school/execute-promotion",
         payload,
       );
-      return unwrap(res);
+      return unwrap(res) as PromotionResult;
     } catch (e: any) {
       return rejectWithValue(
         e?.response?.data?.message || e?.message || "Failed to execute promotion",

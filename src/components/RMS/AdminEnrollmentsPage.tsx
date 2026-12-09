@@ -7,7 +7,17 @@ import { toast } from "sonner";
 import { AppDispatch, RootState } from "@/reduxToolKit/store";
 import { fetchAllUsers, getTenantInfo } from "@/reduxToolKit/user/userThunks";
 import { bulkEnrollStudents, fetchClasses, fetchClassDetails, removeStudentFromClass, previewSchoolPromotion, executeSchoolPromotion } from "@/reduxToolKit/admin/adminThunks";
-import type { PromotionPreviewResponse, ClassItem } from "@/reduxToolKit/admin/adminThunks";
+import type { PromotionPreviewResponse, PromotionResult, ClassItem } from "@/reduxToolKit/admin/adminThunks";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { fetchCurrentSession } from "@/reduxToolKit/setUp/setUpThunk";
 import { AddStudentDialog } from "@/components/RMS/dialogs";
 import { Header } from "@/components/RMS/header";
@@ -59,8 +69,9 @@ export function AdminEnrollmentsPage() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [loadingClassDetails, setLoadingClassDetails] = useState(false);
 
-  // Promotion overrides: map of studentId -> targetClassId
+  // Promotion overrides: map of studentId -> targetClassId, or GRADUATE_CHOICE
   const [promotionOverrides, setPromotionOverrides] = useState<Record<string, string>>({});
+  const [promotionResult, setPromotionResult] = useState<PromotionResult | null>(null);
   const [executing, setExecuting] = useState(false);
 
   useEffect(() => {
@@ -483,8 +494,10 @@ export function AdminEnrollmentsPage() {
                 toast.error("Active academic session not set. Please set it up first.");
                 return;
               }
+              setPromotionResult(null);
               dispatch(previewSchoolPromotion({ currentSession: currentSessionName, newSession: newSessionName }));
             }}
+            promotionResult={promotionResult}
             onExecute={async () => {
               if (!currentSessionName) {
                 toast.error("Active academic session not set.");
@@ -505,6 +518,10 @@ export function AdminEnrollmentsPage() {
                       }
                     }
                   }
+                  if (targetClassId === GRADUATE_CHOICE) {
+                    overridesMap[studentId] = { status: "graduated" };
+                    return;
+                  }
                   const isRepeat = fromClassId && targetClassId === fromClassId;
                   overridesMap[studentId] = {
                     status: isRepeat ? "repeated" : "promoted",
@@ -512,14 +529,16 @@ export function AdminEnrollmentsPage() {
                   };
                 });
 
-                await dispatch(
+                const result = await dispatch(
                   executeSchoolPromotion({
                     currentSession: currentSessionName,
                     newSession: newSessionName,
                     overrides: overridesMap,
                   }),
                 ).unwrap();
-                toast.success("Class promotion executed successfully");
+                setPromotionResult(result ?? null);
+                if (result?.failed) toast.warning(`Promotion finished, but ${result.failed} student(s) could not be moved. See the list.`);
+                else toast.success("Class promotion finished");
                 setPromotionOverrides({});
                 dispatch(fetchClasses(undefined));
               } catch (e: any) {
@@ -538,7 +557,11 @@ export function AdminEnrollmentsPage() {
 
 // ─── Class Promotion Tab ──────────────────────────────────────────────────────
 
+/** Override value meaning "graduate this student" rather than a class id. */
+const GRADUATE_CHOICE = "__graduate__";
+
 type ClassPromotionTabProps = {
+  promotionResult: PromotionResult | null;
   classes: ClassItem[];
   promotionPreview: PromotionPreviewResponse | null;
   promotionLoading: boolean;
@@ -557,9 +580,12 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
   promote:  { label: "Promote",  color: "bg-emerald-100 text-emerald-700" },
   graduate: { label: "Graduate", color: "bg-blue-100 text-blue-700" },
   repeat:   { label: "Repeat",   color: "bg-amber-100 text-amber-700" },
+  decide:   { label: "Choose a class", color: "bg-red-100 text-red-700" },
+  done:     { label: "Already moved", color: "bg-slate-100 text-slate-500" },
 };
 
 function ClassPromotionTab({
+  promotionResult,
   classes,
   promotionPreview,
   promotionLoading,
@@ -576,6 +602,23 @@ function ClassPromotionTab({
   const previewClasses = promotionPreview?.classes ?? [];
   const totalStudents  = previewClasses.reduce((n, c) => n + (c.students?.length ?? 0), 0);
   const summary = promotionPreview?.summary ?? {};
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // What the run will do, counting the admin's choices
+  const plan = useMemo(() => {
+    const out = { promote: 0, repeat: 0, graduate: 0, decide: 0, done: 0 };
+    for (const cls of previewClasses) {
+      for (const st of cls.students ?? []) {
+        if (st.alreadyProcessed) { out.done++; continue; }
+        const choice = promotionOverrides[st.studentId];
+        if (choice === GRADUATE_CHOICE) out.graduate++;
+        else if (choice) out[choice === cls.fromClass.id ? "repeat" : "promote"]++;
+        else if (st.action in out) out[st.action as keyof typeof out]++;
+      }
+    }
+    return out;
+  }, [previewClasses, promotionOverrides]);
+  const nothingToDo = plan.promote + plan.repeat + plan.graduate === 0;
 
   return (
     <div className="space-y-6">
@@ -587,6 +630,11 @@ function ClassPromotionTab({
             <p className="text-sm text-slate-500 mt-1">
               Preview which students will be promoted, graduated, or held back before committing
               any changes. You can override individual students using the dropdowns below.
+            </p>
+            <p className="text-xs text-slate-500 mt-2">
+              Run this once, at the end of the session and before you activate the new one. Students
+              already moved for the new session are skipped, so running it again only finishes the rest.
+              Graduating a student closes their account.
             </p>
             {currentSessionName ? (
               <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-600">
@@ -618,8 +666,8 @@ function ClassPromotionTab({
             </Button>
             {promotionPreview && (
               <Button
-                onClick={onExecute}
-                disabled={executing || promotionLoading}
+                onClick={() => setConfirmOpen(true)}
+                disabled={executing || promotionLoading || nothingToDo}
                 className="h-10 rounded-xl text-white font-semibold gap-2 w-full sm:w-auto"
                 style={{ backgroundColor: primaryColor }}
               >
@@ -647,6 +695,66 @@ function ClassPromotionTab({
           </div>
         )}
       </Card>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Move students to {newSessionName}?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-slate-600">
+                <p>
+                  {plan.promote} will move up, {plan.repeat} will repeat and {plan.graduate} will graduate.
+                  Graduated students&apos; accounts are closed.
+                </p>
+                {plan.decide > 0 && (
+                  <p className="text-red-600">
+                    {plan.decide} student(s) have no class chosen and will stay where they are. Choose a class for them first if they should move.
+                  </p>
+                )}
+                {plan.done > 0 && <p>{plan.done} already moved for {newSessionName} will be skipped.</p>}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmOpen(false);
+                onExecute();
+              }}
+            >
+              Move students
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {promotionResult && !promotionPreview && (
+        <Card className="rounded-2xl border-slate-100 p-5 sm:p-6 space-y-3">
+          <h3 className="text-base font-bold text-slate-900">Promotion finished</h3>
+          <p className="text-sm text-slate-600">
+            {promotionResult.promoted} promoted, {promotionResult.repeated} repeating, {promotionResult.graduated} graduated
+            {promotionResult.left ? `, ${promotionResult.left} left the school` : ""}
+            {promotionResult.skipped ? `, ${promotionResult.skipped} already moved before` : ""}
+            {promotionResult.undecided ? `, ${promotionResult.undecided} left in place (no class chosen)` : ""}.
+          </p>
+          {!!promotionResult.createdClasses?.length && (
+            <p className="text-sm text-slate-600">New classes created: {promotionResult.createdClasses.join(", ")}. Add their subjects and teachers.</p>
+          )}
+          {promotionResult.failed > 0 && (
+            <div className="rounded-xl bg-red-50 border border-red-100 p-3 text-sm text-red-700">
+              <p className="font-semibold">{promotionResult.failed} could not be moved:</p>
+              <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                {promotionResult.errors.slice(0, 50).map((e) => (
+                  <li key={e.studentId}>{e.name}: {e.error}</li>
+                ))}
+              </ul>
+              {promotionResult.errors.length > 50 && <p className="mt-1">…and {promotionResult.errors.length - 50} more.</p>}
+            </div>
+          )}
+          <p className="text-xs text-slate-500">Run the preview again to check the remaining students.</p>
+        </Card>
+      )}
 
       {/* Error */}
       {promotionError && (
@@ -695,7 +803,10 @@ function ClassPromotionTab({
                   <span className="font-bold text-slate-900 truncate">{cls.fromClass?.name}</span>
                   <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
                   <span className="font-semibold text-slate-600 truncate">
-                    {cls.toClass?.name ?? <span className="italic text-slate-400">No next class</span>}
+                    {cls.toClass?.name ?? (
+                      <span className="italic text-slate-400">{cls.nextStep === "graduate" ? "Graduates" : "Choose for each student"}</span>
+                    )}
+                    {cls.nextStep === "create" && <span className="ml-1 text-xs font-normal text-slate-400">(will be created)</span>}
                   </span>
                 </div>
                 <Badge variant="secondary" className="shrink-0 self-start sm:self-auto">
@@ -703,13 +814,18 @@ function ClassPromotionTab({
                 </Badge>
               </div>
 
+              {cls.decisionReason && (
+                <p className="px-4 sm:px-5 py-2 text-xs text-red-700 bg-red-50 border-b border-red-100">{cls.decisionReason}</p>
+              )}
+
               {/* Students */}
               {(cls.students?.length ?? 0) === 0 ? (
                 <p className="p-4 text-sm text-slate-400 text-center">No students in this class.</p>
               ) : (
                 <div className="divide-y divide-slate-100">
                   {cls.students.map((student) => {
-                    const meta = ACTION_LABELS[student.action] ?? { label: student.action, color: "bg-slate-100 text-slate-600" };
+                    const shown = student.alreadyProcessed ? "done" : student.action;
+                    const meta = ACTION_LABELS[shown] ?? { label: shown, color: "bg-slate-100 text-slate-600" };
                     const override = promotionOverrides[student.studentId];
                     return (
                       <div
@@ -727,6 +843,9 @@ function ClassPromotionTab({
                             {student.studentIdNumber && (
                               <p className="text-xs text-slate-400">{student.studentIdNumber}</p>
                             )}
+                            {student.note && !student.alreadyProcessed && (
+                              <p className="text-xs text-slate-400">{student.note}</p>
+                            )}
                           </div>
                         </div>
 
@@ -738,6 +857,8 @@ function ClassPromotionTab({
                           {/* Override select */}
                           <div className="relative">
                             <select
+                              aria-label={`Class for ${student.studentName}`}
+                              disabled={student.alreadyProcessed}
                               value={override ?? ""}
                               onChange={(e) =>
                                 setPromotionOverrides((prev) => {
@@ -749,7 +870,8 @@ function ClassPromotionTab({
                               }
                               className="text-xs h-8 pl-3 pr-7 rounded-lg border border-slate-200 bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-purple-200 cursor-pointer"
                             >
-                              <option value="">Default</option>
+                              <option value="">{student.action === "decide" ? "Choose…" : "Suggested"}</option>
+                              <option value={GRADUATE_CHOICE}>Graduate (leaves the school)</option>
                               {classes.map((c) => (
                                 <option key={c.id} value={c.id}>
                                   {c.name}
