@@ -525,7 +525,7 @@ export default function GuidePage({
                 </tr>
                 <tr>
                   <td>One class, all subjects</td>
-                  <td>One Excel file, a tab for each subject</td>
+                  <td>One Excel sheet, every subject side by side (no tabs)</td>
                   <td>A class teacher who enters every subject</td>
                 </tr>
                 <tr>
@@ -637,12 +637,12 @@ export default function GuidePage({
               <strong>Exam</strong> (out of 60). Type numbers only. Half marks such as 12.5 are fine.
             </li>
             <li>If a student missed an assessment, leave that box empty. Don&apos;t type 0 unless they really scored 0, and don&apos;t type words like &quot;absent&quot;.</li>
-            <li>If the file has several tabs (one per class or one per subject), fill in every tab you teach.</li>
+            <li>If the file has every subject side by side, fill in the columns under each subject you teach. If it has several tabs (one per class), fill in every tab you teach.</li>
             <li>Save the file, keeping it as an Excel file.</li>
             <li>Send it back to the school office on WhatsApp, by email or on a flash drive.</li>
           </ol>
           <Note tone="ok" title="Please don't">
-            change the first line (Class and Subject), rename the tabs, add, delete or move columns, or save the file as a PDF or a picture. Renaming
+            change the first two lines (the class, subjects and column names), rename the tabs, add, delete or move columns, or save the file as a PDF or a picture. Renaming
             the file itself is fine. If a student is missing from your list, add their name in an empty row at the bottom and tell the office.
           </Note>
         </Section>

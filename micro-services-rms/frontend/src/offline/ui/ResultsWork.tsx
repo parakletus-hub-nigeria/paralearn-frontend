@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { parseWorkbookRows, subjectKey, type SheetRows } from "../engine/parseWorkbook";
+import { subjectOnlySheets } from "../engine/subjectOnly";
 import { computeResults } from "../engine/computeResults";
 import type { ClassResult } from "../engine/types";
 import { buildReportCardsPdf, type CardContext } from "../pdf/reportCardPdf";
@@ -268,15 +269,21 @@ export function SendMarksPage({ classId, subjectId, go }: { classId: string; sub
       const classes = parsed.classes.filter((c) => c.subjects.some((s) => subjectKey(s.name) === want));
       const other = parsed.classes.flatMap((c) => c.subjects.map((s) => s.name)).find((n) => subjectKey(n) !== want);
       if (!classes.length) errors.push(other ? `This looks like a ${other} sheet, not ${subject.subjectName}.` : `No ${subject.subjectName} marks were found in this file.`);
+      // A broadsheet (several subjects in one file): send only this subject's marks
+      const otherSubjects = classes.some((c) => c.subjects.some((s) => subjectKey(s.name) !== want));
+      const toSend = otherSubjects && !errors.length ? subjectOnlySheets(classes, subject.subjectName, sheets) : sheets;
       const students = classes.flatMap((c) => c.students);
       const scored = students.filter((s) => Object.keys(s.scores[classes[0]?.subjects.find((x) => subjectKey(x.name) === want)?.name ?? ""] ?? {}).length).length;
       setPicked({
         fileName: file.name,
-        sheets,
+        sheets: toSend,
         students: students.length,
         scored,
         components: classes[0]?.subjects.find((x) => subjectKey(x.name) === want)?.components.map((c) => c.label) ?? [],
-        warnings: parsed.issues.filter((i) => i.level === "warning").map((i) => `${i.sheet}${i.row ? `, row ${i.row}` : ""}: ${i.message}`),
+        warnings: [
+          ...(otherSubjects ? [`This file has other subjects too. Only the ${subject.subjectName} marks will be sent.`] : []),
+          ...parsed.issues.filter((i) => i.level === "warning").map((i) => `${i.sheet}${i.row ? `, row ${i.row}` : ""}: ${i.message}`),
+        ],
         errors,
       });
     } catch {
