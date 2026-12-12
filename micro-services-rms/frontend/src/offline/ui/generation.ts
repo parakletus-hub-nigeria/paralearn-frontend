@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { db, getAccountBatch, getClassResults, getProfile, recordId, type BatchRecord, type SchoolProfile } from "../storage/db";
 import { CancelledError, cancelCardDrawing, drawCards } from "../workers/client";
+import { shareBooklets } from "../storage/k12";
 import type { CardContext } from "../pdf/reportCardPdf";
 
 /**
@@ -116,6 +117,8 @@ export async function generateBatch(batchId: string, ownerKey: string): Promise<
     throw err;
   } finally {
     emit(null);
+    // Finished classes go to the school's WhatsApp bot once the scores have synced
+    void shareBooklets(batchId).catch(() => undefined);
   }
 }
 

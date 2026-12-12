@@ -1,6 +1,6 @@
 "use client";
 
-import { accountKey, getAccountBatch, getAccountBatches, getClassResults, getSession, setSession, db, type BatchRecord, type K12Session } from "./db";
+import { accountKey, getAccountBatch, getAccountBatches, getClassResults, getSession, setSession, db, type BatchRecord, type BookletRecord, type K12Session } from "./db";
 import { buildK12WorkbookFile } from "../workers/client";
 
 /**
@@ -457,6 +457,7 @@ async function sendBatch(batchId: string): Promise<void> {
     const body = await res.json().catch(() => ({}));
     const processed = typeof body?.processed === "number" ? body.processed : body?.data?.processed;
     await setSync(batchId, ownerKey, { status: "synced", at: new Date().toISOString(), processed, droppedColumns });
+    void shareBooklets(batchId).catch(() => undefined);
   } catch (err) {
     const e = err instanceof K12Error ? err : new K12Error(err instanceof Error ? err.message : "Sync failed.");
     await setSync(batchId, ownerKey, { status: "failed", at: new Date().toISOString(), error: e.message, needsSignIn: e.needsSignIn });
@@ -491,7 +492,92 @@ export async function syncPending(): Promise<{ synced: number; failed: number }>
       if (err instanceof K12Error && err.needsSignIn) break;
     }
   }
+  // Booklets that couldn't be shared earlier (offline, signed out) go up now
+  for (const b of await getAccountBatches(ownerKey)) {
+    if (b.sync.status !== "synced" || !b.generatedClasses.length) continue;
+    const share = await shareBooklets(b.id).catch(() => null);
+    if (share?.needsSignIn) break;
+  }
   return { synced, failed };
+}
+
+export interface ShareOutcome {
+  shared: number;
+  failed: number;
+  needsSignIn?: boolean;
+}
+
+/** The /api/proxy route refuses bodies over about 4.5 MB */
+export const MAX_SHARE_BYTES = 4_000_000;
+const sharing = new Map<string, Promise<ShareOutcome>>();
+
+/**
+ * Uploads a synced batch's class booklets so the school's WhatsApp bot can send them to staff.
+ * Each booklet goes up once; redrawing a class replaces its record, which sends it again.
+ */
+export function shareBooklets(batchId: string): Promise<ShareOutcome> {
+  const running = sharing.get(batchId);
+  if (running) return running;
+  const run = uploadBooklets(batchId).finally(() => sharing.delete(batchId));
+  sharing.set(batchId, run);
+  return run;
+}
+
+async function uploadBooklets(batchId: string): Promise<ShareOutcome> {
+  const outcome: ShareOutcome = { shared: 0, failed: 0 };
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return outcome;
+  const session = await getSession();
+  if (!session) return outcome;
+  const ownerKey = accountKey(session);
+  const batch = await getAccountBatch(batchId, ownerKey);
+  // Only cards whose scores ParaLearn has accepted
+  if (!batch || batch.sync.status !== "synced") return outcome;
+  const classes = await getClassResults(batchId, ownerKey);
+  const booklets = (await db.booklets.where("batchId").equals(batchId).toArray())
+    .filter((b) => !b.sharedAt && batch.generatedClasses.includes(b.index))
+    .sort((a, b) => a.index - b.index);
+
+  // Records the result unless the class was redrawn while uploading
+  const mark = (b: BookletRecord, patch: Pick<BookletRecord, "sharedAt" | "shareError">) =>
+    db.transaction("rw", db.booklets, async () => {
+      const current = await db.booklets.get(b.id);
+      if (current?.generatedAt === b.generatedAt) await db.booklets.put({ ...current, ...patch });
+    });
+
+  for (const b of booklets) {
+    const cls = classes[b.index];
+    // One page per student, in class order (see generateBatch)
+    if (!cls || cls.students.length !== b.pages) {
+      await mark(b, { shareError: "This booklet doesn't match the class list. Redo the cards to share it." });
+      outcome.failed++;
+      continue;
+    }
+    if (b.pdf.size > MAX_SHARE_BYTES) {
+      await mark(b, { shareError: `Too large to share (${(b.pdf.size / 1_000_000).toFixed(1)} MB).` });
+      outcome.failed++;
+      continue;
+    }
+    const form = new FormData();
+    form.append("file", b.pdf, `${b.className}.pdf`);
+    form.append("batchId", batchId);
+    form.append("classIndex", String(b.index));
+    form.append("className", b.className);
+    form.append("session", batch.session);
+    form.append("term", batch.term);
+    form.append("students", JSON.stringify(cls.students.map((s, i) => ({ name: s.name, admissionNo: s.admissionNo, page: i + 1 }))));
+    try {
+      await k12Request("/result-documents/booklets", { form });
+      await mark(b, { sharedAt: new Date().toISOString(), shareError: undefined });
+      outcome.shared++;
+    } catch (err) {
+      const e = err instanceof K12Error ? err : new K12Error("Couldn't share the booklet.");
+      await mark(b, { shareError: e.message });
+      outcome.failed++;
+      if (e.needsSignIn) return { ...outcome, needsSignIn: true };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) break;
+    }
+  }
+  return outcome;
 }
 
 export interface K12Branding {

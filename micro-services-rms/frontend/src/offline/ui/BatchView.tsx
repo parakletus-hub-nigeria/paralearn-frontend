@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { db, deleteBatch, getAccountBatch, getClassResults, type BatchRecord, type BookletRecord, type SchoolProfile } from "../storage/db";
-import { K12Error, syncBatch } from "../storage/k12";
+import { K12Error, shareBooklets, syncBatch } from "../storage/k12";
 import { buildReportCardsPdf } from "../pdf/reportCardPdf";
 import type { ClassResult, SheetIssue, StudentResult } from "../engine/types";
 import { cancelGeneration, cardContext, clearBooklets, generateBatch, profileFingerprint, useGeneration } from "./generation";
@@ -172,6 +172,78 @@ function SyncStatus({ batch, onSignInNeeded }: { batch: BatchRecord; onSignInNee
         </span>
       </div>
       {reason && <small className={`rms-band-note ${s.status === "failed" && s.needsSignIn ? "is-warn" : "is-bad"}`}>{reason}</small>}
+    </div>
+  );
+}
+
+/** Whether the booklets are with the school's WhatsApp bot, which sends them to staff who ask */
+function ShareStatus({ batch, booklets, onSignInNeeded }: { batch: BatchRecord; booklets: BookletRecord[]; onSignInNeeded: () => void }) {
+  const online = useOnline();
+  const [sharing, setSharing] = useState(false);
+  const ready = booklets.filter((b) => batch.generatedClasses.includes(b.index));
+  if (!ready.length) return null;
+  const shared = ready.filter((b) => b.sharedAt).length;
+  const problem = ready.find((b) => !b.sharedAt && b.shareError);
+  const synced = batch.sync.status === "synced";
+
+  const share = async () => {
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const out = await shareBooklets(batch.id);
+      if (out.needsSignIn) onSignInNeeded();
+      else if (out.failed) toast.error(`${plural(out.failed, "class", "classes")} couldn't be shared.`);
+      else if (out.shared) toast.success(`${plural(out.shared, "class", "classes")} shared for WhatsApp.`);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  let chip = <span className="rms-status">Not shared</span>;
+  let detail = synced ? (online ? "Shares automatically." : "Shares when you're back online.") : "Shares after the scores are sent.";
+  if (sharing) {
+    chip = (
+      <span className="rms-status ready">
+        <Loader2 size={12} className="animate-spin" />
+        Sharing
+      </span>
+    );
+  } else if (shared === ready.length) {
+    chip = (
+      <span className="rms-status ok">
+        <CheckCircle2 size={12} />
+        Shared
+      </span>
+    );
+    detail = "Staff can ask the school's WhatsApp number for these cards.";
+  } else if (shared > 0) {
+    chip = (
+      <span className="rms-status">
+        <span className="rms-num">
+          {shared} of {ready.length}
+        </span>
+      </span>
+    );
+  }
+  const canShare = synced && online && !sharing && shared < ready.length;
+  return (
+    <div className="rms-band-cell">
+      <span className="rms-band-label">WhatsApp</span>
+      <div className="rms-band-line">
+        {chip}
+        <span className="rms-band-detail">
+          {detail}
+          {canShare && (
+            <>
+              {" "}
+              <button type="button" className="rms-link" onClick={share}>
+                Share now
+              </button>
+            </>
+          )}
+        </span>
+      </div>
+      {problem && !sharing && <small className="rms-band-note is-bad">{`${problem.className}: ${problem.shareError}`}</small>}
     </div>
   );
 }
@@ -591,6 +663,7 @@ export default function BatchView({
           )}
         </div>
         <SyncStatus batch={batch} onSignInNeeded={onSignInNeeded} />
+        <ShareStatus batch={batch} booklets={booklets || []} onSignInNeeded={onSignInNeeded} />
       </section>
 
       {batch.generatedClasses.length > 0 && batch.cardsMadeWith && batch.cardsMadeWith !== profileFingerprint(profile) && (
