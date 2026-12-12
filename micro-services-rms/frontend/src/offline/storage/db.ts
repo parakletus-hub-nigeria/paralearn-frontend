@@ -74,6 +74,10 @@ export interface BookletRecord {
   pdf: Blob;
   pages: number;
   generatedAt: string;
+  /** When this booklet was uploaded for the school's WhatsApp bot; redrawing the class clears it */
+  sharedAt?: string;
+  /** Why the last upload failed */
+  shareError?: string;
 }
 
 export interface KeyValue {
