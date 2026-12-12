@@ -592,6 +592,15 @@
   background: var(--rms-accent);
   color: #fdfdff;
 }
+/* A class that doesn't offer the picked subject */
+.rms-pill:disabled,
+.rms-pill:disabled:hover {
+  border-color: var(--rms-line);
+  background: transparent;
+  color: var(--rms-muted);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
 .rms-pill small {
   font-family: var(--font-mono);
   font-size: 11px;

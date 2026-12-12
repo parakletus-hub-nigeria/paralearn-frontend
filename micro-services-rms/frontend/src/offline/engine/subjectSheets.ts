@@ -17,6 +17,8 @@ import { SCORE_COLUMNS, type ScoreColumnKey } from "./csvTemplate";
 export interface SheetRosterClass {
   className: string;
   students: Array<{ name: string; admissionNo: string | null }>;
+  /** Subjects the class offers in ParaLearn; missing or empty when unknown */
+  subjects?: string[];
 }
 
 export interface SubjectSheetOptions {
@@ -28,6 +30,22 @@ export interface SubjectSheetOptions {
 }
 
 const classKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Whether a class offers a subject. Classes whose subjects ParaLearn didn't list (or typed-in classes) allow every subject. */
+export function classOffers(className: string, subject: string, roster: SheetRosterClass[] | undefined): boolean {
+  const offered = roster?.find((c) => classKey(c.className) === classKey(className))?.subjects;
+  return !offered?.length || offered.some((s) => classKey(s) === classKey(subject));
+}
+
+/** The subjects on the list that a class offers */
+export function subjectsForClass(className: string, opts: Pick<SubjectSheetOptions, "subjects" | "roster">): string[] {
+  return opts.subjects.filter((s) => classOffers(className, s, opts.roster));
+}
+
+/** The classes on the list that offer a subject */
+export function classesForSubject(subject: string, opts: Pick<SubjectSheetOptions, "classes" | "roster">): string[] {
+  return opts.classes.filter((c) => classOffers(c, subject, opts.roster));
+}
 
 /** Excel tab names: max 31 chars, none of : \ / ? * [ ] */
 function safeTabName(name: string, used: Set<string>): string {
@@ -92,6 +110,9 @@ export function buildSingleSubjectWorkbook(
   subjectName: string,
   opts: Pick<SubjectSheetOptions, "scoreColumns" | "rowsPerClass" | "roster">
 ): Uint8Array {
+  if (!classOffers(className, subjectName, opts.roster)) {
+    throw new Error(`${className} doesn't offer ${subjectName}.`);
+  }
   const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const wb = XLSX.utils.book_new();
@@ -108,7 +129,9 @@ export function buildClassWorkbook(className: string, opts: SubjectSheetOptions)
   const students = rosterMap.get(classKey(className));
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
-  for (const subject of opts.subjects) {
+  const subjects = subjectsForClass(className, opts);
+  if (!subjects.length) throw new Error(`${className} doesn't offer any of these subjects.`);
+  for (const subject of subjects) {
     const sheet = buildTabSheet(className, subject, labels, students, opts.rowsPerClass);
     XLSX.utils.book_append_sheet(wb, sheet, safeTabName(subject, used));
   }
@@ -121,7 +144,9 @@ export function buildSubjectWorkbook(subjectName: string, opts: SubjectSheetOpti
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
-  for (const cls of opts.classes) {
+  const classes = classesForSubject(subjectName, opts);
+  if (!classes.length) throw new Error(`No class offers ${subjectName}.`);
+  for (const cls of classes) {
     const sheet = buildTabSheet(cls, subjectName, labels, rosterMap.get(classKey(cls)), opts.rowsPerClass);
     XLSX.utils.book_append_sheet(wb, sheet, safeTabName(cls, used));
   }
@@ -212,6 +237,7 @@ export function buildSchoolPackZip(mode: "by-class" | "by-subject", opts: Subjec
   const entries: Array<{ name: string; data: Uint8Array }> = [];
   if (mode === "by-class") {
     for (const cls of opts.classes) {
+      if (!subjectsForClass(cls, opts).length) continue;
       entries.push({
         name: `By Class/${safeEntryName(cls)} - All Subjects.xlsx`,
         data: buildClassWorkbook(cls, opts),
@@ -219,11 +245,13 @@ export function buildSchoolPackZip(mode: "by-class" | "by-subject", opts: Subjec
     }
   } else {
     for (const subject of opts.subjects) {
+      if (!classesForSubject(subject, opts).length) continue;
       entries.push({
         name: `By Subject/${safeEntryName(subject)} - All Classes.xlsx`,
         data: buildSubjectWorkbook(subject, opts),
       });
     }
   }
+  if (!entries.length) throw new Error("None of these classes offer any of these subjects.");
   return buildZip(entries);
 }

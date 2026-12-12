@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, FileSpreadsheet, FolderArchive, Loader2, Share2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_SUBJECTS, SCORE_COLUMNS, buildCsvTemplate, cleanList, type ScoreColumnKey } from "../engine/csvTemplate";
-import { buildClassWorkbook, buildSchoolPackZip, buildSingleSubjectWorkbook, buildSubjectWorkbook } from "../engine/subjectSheets";
+import { buildClassWorkbook, buildSchoolPackZip, buildSingleSubjectWorkbook, buildSubjectWorkbook, classOffers } from "../engine/subjectSheets";
 import { clearRoster, getRoster, saveRoster, type CachedRoster } from "../storage/db";
 import { fetchStudentRoster, K12Error, normalizeClassKey } from "../storage/k12";
 import { canShareFiles, downloadBlob, plural, safeFileName, shareFile, timeAgo, useOnline } from "./util";
@@ -117,12 +117,17 @@ export default function TemplatePage({
   );
 
   // Keep selections valid if classes or subjects change
+  // Only class and subject pairs the class offers in ParaLearn (every pair when that isn't known)
+  const offers = (cls: string, sub: string) => classOffers(cls, sub, roster || undefined);
   const activeClass = pickedClass && classes.includes(pickedClass) ? pickedClass : null;
-  const activeSubject = pickedSubject && subjects.includes(pickedSubject) ? pickedSubject : null;
-  const filteredSubjects = useMemo(() => {
+  const classSubjects = activeClass ? subjects.filter((sub) => offers(activeClass, sub)) : subjects;
+  const activeSubject = pickedSubject && classSubjects.includes(pickedSubject) ? pickedSubject : null;
+  const subjectClasses = activeSubject ? classes.filter((cls) => offers(cls, activeSubject)) : classes;
+  const packSubjects = subjects.filter((sub) => classes.some((cls) => offers(cls, sub)));
+  const filteredSubjects = (() => {
     const q = subjectQuery.trim().toLowerCase();
-    return q ? subjects.filter((sub) => sub.toLowerCase().includes(q)) : subjects;
-  }, [subjects, subjectQuery]);
+    return q ? classSubjects.filter((sub) => sub.toLowerCase().includes(q)) : classSubjects;
+  })();
 
   const removeClass = (name: string) => {
     if (pickedClass === name) setPickedClass(null);
@@ -238,8 +243,8 @@ export default function TemplatePage({
       if (!built) return;
       downloadBlob(built.blob, built.fileName);
       toast.success(built.successMsg);
-    } catch {
-      toast.error("Couldn't create the Excel file. Please try again.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Couldn't create the Excel file. Please try again.");
     } finally {
       setBusy(null);
     }
@@ -275,8 +280,8 @@ export default function TemplatePage({
       const fileName = `${schoolSlug} score sheets (${label}).zip`;
       downloadBlob(new Blob([bytes as BlobPart], { type: ZIP_MIME }), fileName);
       toast.success(`Downloaded ${fileName}. Open the folder to send each teacher their Excel file.`);
-    } catch {
-      toast.error("Couldn't create the folder of Excel files. Please try again.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Couldn't create the folder of Excel files. Please try again.");
     } finally {
       setBusy(null);
     }
@@ -301,7 +306,7 @@ export default function TemplatePage({
 
   const matchedRosterStudents = classes.reduce((count, cls) => count + (rosterByClass.get(normalizeClassKey(cls))?.length || 0), 0);
   const previewClass = activeClass || classes[0] || "JSS 1A";
-  const previewSubject = activeSubject || subjects[0] || "Mathematics";
+  const previewSubject = activeSubject || subjects.find((sub) => offers(previewClass, sub)) || subjects[0] || "Mathematics";
   const previewRoster = rosterByClass.get(normalizeClassKey(previewClass)) || [];
   const previewRows = (previewRoster.length ? previewRoster.slice(0, 5) : [null, null, null]).map((student, index) => ({
     number: index + 1,
@@ -346,6 +351,13 @@ export default function TemplatePage({
             <button type="button" className="rms-link" onClick={clearImportedRoster}>
               Use blank rows instead
             </button>
+            {/* Loaded before rosters kept each class's subjects */}
+            {!cachedRoster.classes.some((c) => c.subjects?.length) && (
+              <>
+                {" "}
+                Tap <strong>Refresh students</strong> so each class only shows the subjects it offers.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -365,17 +377,20 @@ export default function TemplatePage({
                   <button type="button" className="rms-pill" aria-pressed={activeClass === null} onClick={() => setPickedClass(null)}>
                     {activeClass === null && <Check size={15} aria-hidden />}
                     All classes
-                    <small>{classes.length}</small>
+                    <small>{subjectClasses.length}</small>
                   </button>
                   {classes.map((cls) => {
                     const count = rosterByClass.get(normalizeClassKey(cls))?.length;
                     const selected = activeClass === cls;
+                    const offered = !activeSubject || offers(cls, activeSubject);
                     return (
                       <button
                         key={cls}
                         type="button"
                         className="rms-pill"
                         aria-pressed={selected}
+                        disabled={!offered}
+                        title={offered ? undefined : `${cls} doesn't offer ${activeSubject}`}
                         onClick={() => setPickedClass(selected ? null : cls)}
                       >
                         {selected && <Check size={15} aria-hidden />}
@@ -422,7 +437,7 @@ export default function TemplatePage({
                   <button type="button" className="rms-pill" aria-pressed={activeSubject === null} onClick={() => setPickedSubject(null)}>
                     {activeSubject === null && <Check size={15} aria-hidden />}
                     All subjects
-                    <small>{subjects.length}</small>
+                    <small>{classSubjects.length}</small>
                   </button>
                 )}
                 {filteredSubjects.map((sub) => {
@@ -486,7 +501,7 @@ export default function TemplatePage({
                   <>
                     <p>
                       <strong>
-                        {activeClass}: all {subjects.length} subjects
+                        {activeClass}: all {classSubjects.length} subjects
                       </strong>
                       . One Excel file with a tab for each subject. No unzipping needed.
                     </p>
@@ -512,7 +527,7 @@ export default function TemplatePage({
                   <>
                     <p>
                       <strong>
-                        {activeSubject}: all {classes.length} classes
+                        {activeSubject}: all {subjectClasses.length} classes
                       </strong>
                       . One Excel file with a tab for each class. Send this single file to the {activeSubject} teacher.
                     </p>
@@ -548,7 +563,7 @@ export default function TemplatePage({
                         disabled={!canDownload || !!busy}
                       >
                         {busy === "zip-subject" ? <Loader2 size={16} className="animate-spin" /> : <FolderArchive size={16} />}
-                        1 file per subject ({subjects.length} files)
+                        1 file per subject ({packSubjects.length} files)
                       </button>
                       <button
                         type="button"
@@ -765,7 +780,7 @@ export default function TemplatePage({
             ) : (
               <button type="button" className="rms-button primary" onClick={() => downloadPack("by-subject")} disabled={!!busy}>
                 <FolderArchive size={16} />
-                All ({subjects.length} files)
+                All ({packSubjects.length} files)
               </button>
             )}
           </div>

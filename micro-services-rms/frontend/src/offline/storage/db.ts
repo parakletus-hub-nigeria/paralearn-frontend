@@ -29,7 +29,7 @@ export interface SchoolProfile {
 }
 
 export interface CachedRoster {
-  classes: Array<{ className: string; students: Array<{ name: string; admissionNo: string | null }> }>;
+  classes: Array<{ className: string; students: Array<{ name: string; admissionNo: string | null }>; subjects?: string[] }>;
   subjects?: string[];
   importedAt: string;
 }
