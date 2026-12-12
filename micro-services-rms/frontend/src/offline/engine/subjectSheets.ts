@@ -4,11 +4,11 @@ import { SCORE_COLUMNS, type ScoreColumnKey } from "./csvTemplate";
 /**
  * Generates simple, teacher-friendly Excel (.xlsx) score sheets:
  *   - 1 Class + 1 Subject  -> 1 single-tab .xlsx  (e.g. "JSS1 - English.xlsx")
- *   - 1 Class + All        -> 1 multi-tab .xlsx   (1 tab per subject)
+ *   - 1 Class + All        -> 1 single-sheet .xlsx (subjects side by side, see buildClassWorkbook)
  *   - All + 1 Subject      -> 1 multi-tab .xlsx   (1 tab per class)
  *   - All + All            -> 1 .zip containing either 1 .xlsx per class or 1 .xlsx per subject
  *
- * Every tab uses the same minimal layout so non-technical teachers only type scores:
+ * Single-subject tabs use the same minimal layout so non-technical teachers only type scores:
  *   Row 1: Class | <ClassName> | Subject | <SubjectName>
  *   Row 2: S/N   | Student Name | Admission No | 1st CA | 2nd CA | Exam
  *   Row 3+: 1    | Ada Obi      | STU-001      |        |        |
@@ -122,19 +122,61 @@ export function buildSingleSubjectWorkbook(
   return writeWorkbook(wb);
 }
 
-/** 1 Class + All Subjects -> 1 .xlsx with 1 tab per subject */
+/**
+ * 1 Class + All Subjects -> 1 .xlsx with ONE sheet (no tabs), the broadsheet layout
+ * parseWorkbookRows reads, so the filled file goes straight back into Result Studio:
+ *   Row 1: <Class> |              | Admission No | Mathematics (merged)     | English (merged) ...
+ *   Row 2: S/N     | Student Name |  (merged up) | 1st CA | 2nd CA | Exam  | 1st CA | ...
+ * The parser reads "Admission No" in the subject row, with nothing under it, as a student detail.
+ *   Row 3+: 1      | Ada Obi      | STU-001      |        |        |       |        |
+ */
 export function buildClassWorkbook(className: string, opts: SubjectSheetOptions): Uint8Array {
   const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
+  if (!labels.length) throw new Error("Pick at least one score column.");
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const students = rosterMap.get(classKey(className));
-  const wb = XLSX.utils.book_new();
-  const used = new Set<string>();
   const subjects = subjectsForClass(className, opts);
   if (!subjects.length) throw new Error(`${className} doesn't offer any of these subjects.`);
+
+  const first = 3; // subjects start after S/N, Student Name, Admission No
+  const subjectRow: string[] = [className, "", "Admission No"];
+  const headerRow: string[] = ["S/N", "Student Name", ""];
   for (const subject of subjects) {
-    const sheet = buildTabSheet(className, subject, labels, students, opts.rowsPerClass);
-    XLSX.utils.book_append_sheet(wb, sheet, safeTabName(subject, used));
+    subjectRow.push(subject, ...Array(labels.length - 1).fill(""));
+    headerRow.push(...labels);
   }
+  const blanks = Array(subjects.length * labels.length).fill("");
+  const rows: (string | number)[][] = [subjectRow, headerRow];
+  if (students?.length) students.forEach((st, i) => rows.push([i + 1, st.name, st.admissionNo || "", ...blanks]));
+  else for (let i = 1; i <= Math.max(1, opts.rowsPerClass); i++) rows.push([i, "", "", ...blanks]);
+
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  // Keep Admission No as text so leading zeros (0012) or codes (KC/001) aren't altered by Excel
+  for (let r = 2; r < rows.length; r++) {
+    const ref = XLSX.utils.encode_cell({ r, c: 2 });
+    sheet[ref] = { t: "s", v: sheet[ref]?.v != null ? String(sheet[ref].v) : "", z: "@" };
+  }
+  sheet["!merges"] = [
+    { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+    ...(labels.length > 1
+      ? subjects.map((_, i) => ({
+          s: { r: 0, c: first + i * labels.length },
+          e: { r: 0, c: first + (i + 1) * labels.length - 1 },
+        }))
+      : []),
+  ];
+  sheet["!cols"] = [
+    { wch: 6 },
+    { wch: 30 },
+    { wch: 14 },
+    ...subjects.flatMap((subject) => {
+      // Wide enough that the merged subject name fits over its columns
+      const each = Math.max(8, Math.ceil((subject.length + 2) / labels.length));
+      return labels.map((l) => ({ wch: Math.max(each, l.length + 2) }));
+    }),
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, safeTabName(className, new Set<string>()));
   return writeWorkbook(wb);
 }
 

@@ -217,7 +217,7 @@ export default function TemplatePage({
       return {
         blob: new Blob([bytes as BlobPart], { type: XLSX_MIME }),
         fileName,
-        successMsg: `Downloaded ${fileName} (1 tab per subject).`,
+        successMsg: `Downloaded ${fileName} (one sheet, subjects side by side).`,
       };
     }
     if (activeSubject) {
@@ -503,7 +503,7 @@ export default function TemplatePage({
                       <strong>
                         {activeClass}: all {classSubjects.length} subjects
                       </strong>
-                      . One Excel file with a tab for each subject. No unzipping needed.
+                      . One Excel sheet with every subject side by side, no tabs. No unzipping needed.
                     </p>
                     <div className="rms-tpl-action-btns">
                       {canShare && (
