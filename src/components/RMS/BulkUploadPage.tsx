@@ -10,24 +10,7 @@ import Step_One from "@/components/RMS/bulk_upload/step1";
 import Step_Two from "@/components/RMS/bulk_upload/step2";
 import Step_Three from "@/components/RMS/bulk_upload/step3";
 import { validateUserRow } from "@/lib/validateRows";
-import { ProductTour } from "@/components/common/ProductTour";
 import { useSearchParams } from "next/navigation";
-
-const bulkUploadTourSteps = [
-  {
-    target: '.bulk-upload-type-toggle',
-    content: "First, select whether you're uploading Students or Teachers. Use different CSV files for each type to ensure the right fields are validated.",
-    disableBeacon: true,
-  },
-  {
-    target: '.bulk-upload-progress-bar',
-    content: "This 3-step progress bar guides you through the upload: (1) Choose your file, (2) Review and validate entries, (3) Confirm and upload to the system.",
-  },
-  {
-    target: '.bulk-upload-step-content',
-    content: "Download the CSV template, fill in your users' details, then drag-and-drop or select the file here to begin the bulk import process.",
-  },
-];
 
 type contentType = {
   email: string;
@@ -101,7 +84,6 @@ export const BulkUploadPage = () => {
 
   return (
     <div className="w-full min-h-screen pb-8">
-      <ProductTour tourKey="admin_bulk_upload" steps={bulkUploadTourSteps} />
       <Header 
         schoolLogo={tenantInfo?.logoUrl} 
         schoolName={tenantInfo?.name || "ParaLearn School"}

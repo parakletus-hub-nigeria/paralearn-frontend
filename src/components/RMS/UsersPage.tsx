@@ -49,31 +49,6 @@ import {
   GraduationCap,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const usersTourSteps = [
-  {
-    target: '.users-directory-header',
-    title: "School Directory",
-    content: "Welcome to your school's directory! This is where you manage all students, teachers, administrators, bursars, and vice principals.",
-    disableBeacon: true,
-  },
-  {
-    target: '.users-filter-bar',
-    title: "Powerful Search & Filters",
-    content: "Easily find anyone by name, email, or ID. Use the role and class filters to drill down and see exactly who you need to manage.",
-  },
-  {
-    target: '.users-add-button',
-    title: "Enroll New Users",
-    content: "Ready to expand? Click here to manually add a student, teacher, vice principal, or bursar.",
-  },
-  {
-    target: '.users-action-menu',
-    title: "Manage Individual Profiles",
-    content: "Once you have users in your list, use the action menu on each row to view details, edit information, or remove accounts.",
-  },
-];
 
 type UserRow = {
   id: string;
@@ -357,7 +332,6 @@ export const UsersPage = () => {
 
   return (
     <div className="users-page-container" style={{ padding: "0 0 40px 0" }}>
-      <ProductTour steps={usersTourSteps} tourKey="users_directory_tour_v1" />
       <div className="users-directory-header" style={{ marginBottom: 24 }}>
         <Header schoolLogo={tenantInfo?.logoUrl} schoolName={tenantInfo?.name || "ParaLearn School"} />
       </div>
