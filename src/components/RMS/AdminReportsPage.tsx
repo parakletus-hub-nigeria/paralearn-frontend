@@ -30,7 +30,7 @@ export function AdminReportsPage() {
     <div className="min-h-screen">
       <Header schoolLogo={tenantInfo?.logoUrl} schoolName={tenantInfo?.name || "ParaLearn School"} />
       <main className="max-w-7xl mx-auto px-4 py-6">
-        <ReportCardsWorkspace classes={classList} classesLoading={loading} tourKey="admin_reports_v2" />
+        <ReportCardsWorkspace classes={classList} classesLoading={loading} />
       </main>
     </div>
   );

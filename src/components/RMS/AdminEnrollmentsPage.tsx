@@ -34,23 +34,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Search, UserPlus, X, Users, BarChart3, FileText, ArrowRight, AlertCircle, CheckCircle2, RefreshCw, ChevronDown } from "lucide-react";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const enrollmentTourSteps = [
-  {
-    target: '.enrollment-class-selector',
-    content: "Start by selecting a class from this dropdown to view its enrolled students and available capacity.",
-    disableBeacon: true,
-  },
-  {
-    target: '.enrollment-add-student-btn',
-    content: "Click here to add a new student directly and enroll them into the currently selected class.",
-  },
-  {
-    target: '.enrollment-student-list',
-    content: "This table shows all students currently enrolled in the selected class. You can remove students or view their details from here.",
-  },
-];
 
 const DEFAULT_PRIMARY = "#641BC4";
 
@@ -221,7 +204,6 @@ export function AdminEnrollmentsPage() {
 
   return (
     <div className="w-full">
-      <ProductTour tourKey="admin_enrollments" steps={enrollmentTourSteps} />
       <Header 
         schoolLogo={tenantInfo?.logoUrl} 
         schoolName={tenantInfo?.name || "ParaLearn School"}

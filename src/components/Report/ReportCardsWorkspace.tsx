@@ -50,7 +50,6 @@ import {
   Trash,
   Undo2,
 } from "lucide-react";
-import { ProductTour } from "@/components/common/ProductTour";
 import { ShareReportModal } from "./ShareReportModal";
 import { SignReportModal } from "./SignReportModal";
 import { BulkShareReportModal } from "./BulkShareReportModal";
@@ -72,11 +71,6 @@ interface RosterStudent {
 type View = "home" | "check" | "booklets";
 
 const APPROVER_ROLES = ["admin", "vp", "principal", "superadmin", "super-admin"];
-
-const tourSteps = [
-  { target: ".rc-filters", content: "First tap your class and the term.", disableBeacon: true },
-  { target: ".rc-steps", content: "Then do the steps from top to bottom. Each step has one big button. A green tick means it is done." },
-];
 
 const fmtDate = (d?: string | null) =>
   d
@@ -398,11 +392,9 @@ function TemplatePicker({
 export function ReportCardsWorkspace({
   classes,
   classesLoading,
-  tourKey,
 }: {
   classes: WorkspaceClass[];
   classesLoading?: boolean;
-  tourKey: string;
 }) {
   const { user } = useSelector((s: RootState) => s.user);
   const roles: string[] = ((user as any)?.roles || []).map((r: any) => String(r).toLowerCase());
@@ -813,7 +805,6 @@ export function ReportCardsWorkspace({
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-6 max-w-4xl">
-      <ProductTour tourKey={tourKey} steps={tourSteps} />
 
       <div>
         <h1 className="text-3xl font-bold" style={{ color: "var(--foreground)", fontFamily: "var(--font-manrope)" }}>

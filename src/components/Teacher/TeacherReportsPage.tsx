@@ -34,7 +34,7 @@ export function TeacherReportsPage() {
     <div className="w-full">
       <TeacherHeader />
       <main>
-        <ReportCardsWorkspace classes={classList} classesLoading={loading} tourKey="teacher_reports_v2" />
+        <ReportCardsWorkspace classes={classList} classesLoading={loading} />
       </main>
     </div>
   );

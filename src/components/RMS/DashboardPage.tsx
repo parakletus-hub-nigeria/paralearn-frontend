@@ -12,14 +12,6 @@ import { fetchAllUsers, getTenantInfo } from "@/reduxToolKit/user/userThunks";
 import { fetchCurrentSession } from "@/reduxToolKit/setUp/setUpSlice";
 import { routespath } from "@/lib/routepath";
 import Link from "next/link";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const adminTourSteps = [
-  { target: ".rms-header-greeting", title: "Welcome to ParaLearn!", content: "Your central command center. Monitor school performance, manage staff and students, and oversee all academic activities.", disableBeacon: true },
-  { target: ".dashboard-academic-banner", title: "Current Term Status", content: "Displays your active academic session and term. Keeping this updated ensures accurate reporting." },
-  { target: ".dashboard-stats-grid", title: "Quick Statistics", content: "Instant counts of students, teachers, subjects, and assessments." },
-  { target: ".dashboard-recent-assessments", title: "Recent Activity", content: "Track the latest exams and assignments created by teachers." },
-];
 
 const statusMeta = (status: string) => {
   if (status === "started" || status === "in_progress")
@@ -110,7 +102,6 @@ export const DashboardPage = () => {
 
   return (
     <div style={{ width: "100%", paddingBottom: 48 }}>
-      <ProductTour tourKey="admin_dashboard" steps={adminTourSteps} />
 
       <Header
         schoolLogo={tenantInfo?.logoUrl}
