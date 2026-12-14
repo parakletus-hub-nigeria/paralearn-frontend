@@ -806,7 +806,9 @@ export const fetchClassStudents = createAsyncThunk(
         classData.enrollments &&
         Array.isArray(classData.enrollments)
       ) {
+        // Only current enrolments: a moved or promoted student keeps a closed one here
         students = classData.enrollments
+          .filter((e: any) => !(e?.student || e?.classId) || !e.status || String(e.status).toLowerCase() === "active")
           .map((e: any) => {
             const base = e.student || e;
             return base;

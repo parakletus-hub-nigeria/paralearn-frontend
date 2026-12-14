@@ -520,7 +520,8 @@ export function AdminClassesPage() {
       source.data?.enrollments ||
       source.data?.students ||
       [];
-    const list = Array.isArray(enrollments) ? enrollments : [];
+    // Only current enrolments: a moved or promoted student keeps a closed one in their old class
+    const list = Array.isArray(enrollments) ? enrollments.filter((e: any) => !(e?.student || e?.classId) || !e.status || String(e.status).toLowerCase() === "active") : [];
 
     // Filter out users who are teachers or admins
     return list.filter((e: any) => {

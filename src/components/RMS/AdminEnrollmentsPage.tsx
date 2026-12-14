@@ -104,7 +104,8 @@ export function AdminEnrollmentsPage() {
     // This prevents confusion if a teacher was mistakenly enrolled in the database
     const teacherIds = new Set(teachers?.map((t: any) => t.id) || []);
     
-    const enrollments = selectedClassDetails.enrollments || selectedClassDetails.students || [];
+    // Only current enrolments: a moved or promoted student keeps a closed one in their old class
+    const enrollments = (selectedClassDetails.enrollments || selectedClassDetails.students || []).filter((e: any) => !(e?.student || e?.classId) || !e.status || String(e.status).toLowerCase() === "active");
     return enrollments
       .map((e: any) => ({
         ...(e.student || e),
