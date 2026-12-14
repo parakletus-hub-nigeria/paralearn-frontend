@@ -1,6 +1,7 @@
 "use client";
 
-import { accountKey, getAccountBatch, getAccountBatches, getClassResults, getSession, setSession, db, type BatchRecord, type K12Session } from "./db";
+import { accountKey, getAccountBatch, getAccountBatches, getClassResults, getDesigns, getSession, saveDesigns, setSession, db, type BatchRecord, type K12Session, type StoredDesigns } from "./db";
+import { readDesign, type CardDesign } from "../engine/cardDesign";
 import { buildK12WorkbookFile } from "../workers/client";
 
 /**
@@ -630,4 +631,45 @@ export async function k12Request<T>(path: string, init: { method?: string; json?
   if (!res.ok) throw new K12Error(await errorMessage(res, `ParaLearn could not do that (error ${res.status}).`), res.status);
   const body = await res.json().catch(() => null);
   return unwrapData(body) as T;
+}
+
+// ── Card designs (GET/PUT /school-settings/card-designs) ─────────────────────
+
+/**
+ * Brings the school's card designs from ParaLearn into this browser. Unsaved changes made here
+ * are kept rather than overwritten. Returns null when ParaLearn doesn't offer designs yet (404)
+ * or can't be reached, so the app carries on with the copy it has.
+ */
+export async function pullCardDesigns(subdomain: string): Promise<StoredDesigns | null> {
+  let data: { designs?: unknown[] } | null;
+  try {
+    data = await k12Request<{ designs?: unknown[] }>("/school-settings/card-designs");
+  } catch (err) {
+    if (err instanceof K12Error && (err.status === 404 || err.status === undefined || err.status === 403)) return null;
+    throw err;
+  }
+  const local = await getDesigns(subdomain);
+  if (local.dirty) return local;
+  const designs = (Array.isArray(data?.designs) ? data.designs : []).map(readDesign).filter((d): d is CardDesign => !!d);
+  const stored: StoredDesigns = { designs, dirty: false, syncedAt: new Date().toISOString() };
+  await saveDesigns(subdomain, stored);
+  return stored;
+}
+
+/**
+ * Saves the designs here first (so nothing is lost offline), then to ParaLearn, which gives each
+ * changed design its next version number. Admins only; the server refuses anyone else.
+ */
+export async function pushCardDesigns(subdomain: string, designs: CardDesign[]): Promise<{ stored: StoredDesigns; sent: boolean; error?: string }> {
+  const pending: StoredDesigns = { ...(await getDesigns(subdomain)), designs, dirty: true };
+  await saveDesigns(subdomain, pending);
+  try {
+    const data = await k12Request<{ designs?: unknown[] }>("/school-settings/card-designs", { method: "PUT", json: { designs } });
+    const saved = (Array.isArray(data?.designs) ? data.designs : []).map(readDesign).filter((d): d is CardDesign => !!d);
+    const stored: StoredDesigns = { designs: saved, dirty: false, syncedAt: new Date().toISOString() };
+    await saveDesigns(subdomain, stored);
+    return { stored, sent: true };
+  } catch (err) {
+    return { stored: pending, sent: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }

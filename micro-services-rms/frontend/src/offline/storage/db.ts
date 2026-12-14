@@ -1,5 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import type { ClassResult, SheetIssue } from "../engine/types";
+import { readDesign, type CardDesign } from "../engine/cardDesign";
 
 /**
  * Everything the offline app keeps on the laptop, in IndexedDB. Nothing here requires a
@@ -26,6 +27,8 @@ export interface SchoolProfile {
   logo: { bytes: Uint8Array; type: "png" | "jpg" } | null;
   /** Printed on every card as "Next term begins: ...", e.g. "Monday, 12 January 2027". Optional; empty hides the line */
   nextTermBegins?: string;
+  /** The school's card designs. Kept under their own key (see getDesigns); loaded with the profile */
+  cardDesigns?: CardDesign[];
 }
 
 export interface CachedRoster {
@@ -156,12 +159,38 @@ export async function getProfile(subdomain?: string): Promise<SchoolProfile> {
   const stored = (await db.kv.get(profileKey(scope)))?.value as Partial<SchoolProfile> | undefined;
   // Ignore profiles without an explicit matching subdomain (heals profiles copied from legacy key)
   if (!stored || stored.subdomain !== scope) return { ...DEFAULT_PROFILE };
-  return { ...DEFAULT_PROFILE, ...stored, subdomain: scope };
+  const designs = await getDesigns(scope);
+  return { ...DEFAULT_PROFILE, ...stored, subdomain: scope, cardDesigns: designs.designs };
 }
 
 export async function saveProfile(profile: SchoolProfile, subdomain: string) {
   const scope = cleanSubdomain(subdomain);
-  await db.kv.put({ key: profileKey(scope), value: { ...profile, subdomain: scope } });
+  // Designs have their own key and sync state; the profile form must not overwrite them
+  const { cardDesigns: _designs, ...rest } = profile;
+  void _designs;
+  await db.kv.put({ key: profileKey(scope), value: { ...rest, subdomain: scope } });
+}
+
+// ── Card designs ──────────────────────────────────────────────────────────────
+
+export interface StoredDesigns {
+  designs: CardDesign[];
+  /** Changed here and not yet saved to ParaLearn */
+  dirty: boolean;
+  /** When the list last came from or went to ParaLearn */
+  syncedAt: string | null;
+}
+
+const designsKey = (subdomain: string) => `designs:${cleanSubdomain(subdomain)}`;
+
+export async function getDesigns(subdomain: string): Promise<StoredDesigns> {
+  const raw = (await db.kv.get(designsKey(subdomain)))?.value as Partial<StoredDesigns> | undefined;
+  const designs = (Array.isArray(raw?.designs) ? raw.designs : []).map(readDesign).filter((d): d is CardDesign => !!d);
+  return { designs, dirty: !!raw?.dirty, syncedAt: typeof raw?.syncedAt === "string" ? raw.syncedAt : null };
+}
+
+export async function saveDesigns(subdomain: string, value: StoredDesigns) {
+  await db.kv.put({ key: designsKey(subdomain), value });
 }
 
 export async function getRoster(ownerKey: string): Promise<CachedRoster | null> {

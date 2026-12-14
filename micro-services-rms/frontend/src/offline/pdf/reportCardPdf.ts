@@ -2,6 +2,8 @@ import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, rgb, type RGB }
 import type { ClassResult, StudentResult } from "../engine/types";
 import { GRADE_BANDS, bandLabel } from "../engine/grading";
 import { cardColours } from "./schoolColour";
+import { designForClass, type CardDesign } from "../engine/cardDesign";
+import { drawDesignedCard, designNeedsUnicode } from "./designedCardPdf";
 
 /**
  * Draws ParaLearn report cards with pdf-lib: one A4 page per student, one document per
@@ -31,25 +33,27 @@ export interface CardContext {
   generatedOn?: Date;
   /** Set once a school leader has approved the class: the stamp is drawn in the stamp box */
   approval?: { stamp: CardBranding["logo"]; approvedBy: string; approvedOn: string } | null;
+  /** The school's card designs; a class whose name matches a design's levels is drawn with it */
+  designs?: CardDesign[];
 }
 
-const A4 = { w: 595.28, h: 841.89 };
-const M = 32; // page margin
-const INK = rgb(0.09, 0.11, 0.16);
-const MUTED = rgb(0.39, 0.45, 0.55);
-const LINE = rgb(0.82, 0.85, 0.89);
+export const A4 = { w: 595.28, h: 841.89 };
+export const M = 32; // page margin
+export const INK = rgb(0.09, 0.11, 0.16);
+export const MUTED = rgb(0.39, 0.45, 0.55);
+export const LINE = rgb(0.82, 0.85, 0.89);
 const ZEBRA = rgb(0.965, 0.973, 0.98);
 /** Fail red: dark enough to read as near-black when printed in greyscale */
-const FAIL = rgb(0.72, 0.09, 0.09);
+export const FAIL = rgb(0.72, 0.09, 0.09);
 
-function hexToRgb(hex?: string | null): RGB {
+export function hexToRgb(hex?: string | null): RGB {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
   if (!m) return rgb(0.39, 0.106, 0.769); // ParaLearn violet
   const n = parseInt(m[1], 16);
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
-const tint = (c: RGB, amount: number) =>
+export const tint = (c: RGB, amount: number) =>
   rgb(c.red + (1 - c.red) * amount, c.green + (1 - c.green) * amount, c.blue + (1 - c.blue) * amount);
 
 /**
@@ -160,7 +164,7 @@ function resolve(font: PDFFont, value: string): { font: PDFFont; text: string } 
   return { font, text: pdfSafe(value) };
 }
 
-const ordinal = (n: number) => {
+export const ordinal = (n: number) => {
   const r = n % 100;
   const s = r >= 11 && r <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] || "th";
   return `${n}${s}`;
@@ -168,13 +172,13 @@ const ordinal = (n: number) => {
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-interface Fonts {
+export interface Fonts {
   regular: PDFFont;
   bold: PDFFont;
   italic: PDFFont;
 }
 
-function fit(font: PDFFont, value: string, size: number, maxWidth: number): string {
+export function fit(font: PDFFont, value: string, size: number, maxWidth: number): string {
   const r = resolve(font, value);
   let t = r.text;
   if (r.font.widthOfTextAtSize(t, size) <= maxWidth) return t;
@@ -183,7 +187,7 @@ function fit(font: PDFFont, value: string, size: number, maxWidth: number): stri
 }
 
 /** Wraps text into at most maxLines lines of maxWidth; draw every line with the returned font */
-function wrap(font: PDFFont, value: string, size: number, maxWidth: number, maxLines: number): { font: PDFFont; lines: string[] } {
+export function wrap(font: PDFFont, value: string, size: number, maxWidth: number, maxLines: number): { font: PDFFont; lines: string[] } {
   const r = resolve(font, value);
   const words = r.text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
@@ -205,9 +209,9 @@ function wrap(font: PDFFont, value: string, size: number, maxWidth: number, maxL
   return { font: r.font, lines };
 }
 
-type Align = "left" | "center" | "right";
+export type Align = "left" | "center" | "right";
 
-function text(page: PDFPage, value: string, x: number, y: number, size: number, baseFont: PDFFont, color: RGB = INK, align: Align = "left", width = 0) {
+export function text(page: PDFPage, value: string, x: number, y: number, size: number, baseFont: PDFFont, color: RGB = INK, align: Align = "left", width = 0) {
   const { font, text: t } = resolve(baseFont, value);
   let dx = x;
   if (align !== "left" && width > 0) {
@@ -217,7 +221,7 @@ function text(page: PDFPage, value: string, x: number, y: number, size: number, 
   page.drawText(t, { x: dx, y, size, font, color });
 }
 
-function box(page: PDFPage, x: number, yTop: number, w: number, h: number, opts: { fill?: RGB; border?: RGB; dash?: number[] } = {}) {
+export function box(page: PDFPage, x: number, yTop: number, w: number, h: number, opts: { fill?: RGB; border?: RGB; dash?: number[] } = {}) {
   page.drawRectangle({
     x,
     y: yTop - h,
@@ -244,7 +248,7 @@ const LABEL = 7;
  * The largest size from `max` down to `min` at which the text fits on one line, or null when it
  * doesn't fit even at `min` (the caller then wraps it)
  */
-function fitSize(font: PDFFont, value: string, max: number, min: number, maxWidth: number): number | null {
+export function fitSize(font: PDFFont, value: string, max: number, min: number, maxWidth: number): number | null {
   const r = resolve(font, value);
   // Width grows in proportion to size, so one measurement gives the answer
   const perPoint = r.font.widthOfTextAtSize(r.text, 1);
@@ -556,7 +560,7 @@ function documentNeedsUnicode(students: StudentResult[], cls: ClassResult, ctx: 
   );
 }
 
-async function embedLogo(doc: PDFDocument, logo: CardBranding["logo"]): Promise<PDFImage | null> {
+export async function embedLogo(doc: PDFDocument, logo: CardBranding["logo"]): Promise<PDFImage | null> {
   if (!logo?.bytes?.length) return null;
   try {
     return logo.type === "png" ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes);
@@ -585,7 +589,8 @@ export async function buildReportCardsPdf(
     bold: await doc.embedFont(StandardFonts.HelveticaBold),
     italic: await doc.embedFont(StandardFonts.HelveticaOblique),
   };
-  if (documentNeedsUnicode(students, cls, ctx)) {
+  const design = designForClass(ctx.designs ?? [], cls.name);
+  if (documentNeedsUnicode(students, cls, ctx) || (design && designNeedsUnicode(design))) {
     const files = await loadUnicodeFont();
     if (files) {
       doc.registerFontkit(files.fontkit);
@@ -605,7 +610,8 @@ export async function buildReportCardsPdf(
 
   students.forEach((student, i) => {
     const page = doc.addPage([A4.w, A4.h]);
-    drawCard(page, fonts, logo, student, cls, ctx, stampImage);
+    if (design) drawDesignedCard(page, fonts, logo, student, cls, ctx, design, stampImage);
+    else drawCard(page, fonts, logo, student, cls, ctx, stampImage);
     onPage?.(i + 1, students.length);
   });
   return doc.save({ useObjectStreams: true });
