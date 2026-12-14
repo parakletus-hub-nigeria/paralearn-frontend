@@ -53,6 +53,7 @@ export function cardContext(profile: SchoolProfile, batch: Pick<BatchRecord, "te
       logo: profile.logo,
       nextTermBegins: profile.nextTermBegins,
     },
+    designs: profile.cardDesigns ?? [],
   };
 }
 
@@ -63,7 +64,9 @@ export function cardContext(profile: SchoolProfile, batch: Pick<BatchRecord, "te
  */
 export function profileFingerprint(p: SchoolProfile): string {
   const logo = p.logo ? `${p.logo.bytes.length}:${Array.from(p.logo.bytes.subarray(0, 64)).join(".")}` : "";
-  return JSON.stringify([p.schoolName, p.motto, p.address, p.phone, p.email, p.color, p.nextTermBegins || "", logo]);
+  // Designs count by id and content, so editing one marks cards made with it as outdated
+  const designs = (p.cardDesigns ?? []).map((d) => JSON.stringify({ ...d, version: 0, updatedAt: undefined }));
+  return JSON.stringify([p.schoolName, p.motto, p.address, p.phone, p.email, p.color, p.nextTermBegins || "", logo, ...(designs.length ? [designs] : [])]);
 }
 
 export function cancelGeneration(batchId?: string) {

@@ -11,6 +11,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  LayoutTemplate,
   Loader2,
   LogOut,
   Menu,
@@ -23,7 +24,7 @@ import type { OfflineReadiness } from "./serviceWorker";
 import { plural, useOnline } from "./util";
 import { Brand } from "./Brand";
 
-export type Section = "batches" | "profile" | "template" | "guide" | "results";
+export type Section = "batches" | "profile" | "designs" | "template" | "guide" | "results";
 
 /** Admin, principal and VP run batches and the school profile; everyone sends and checks marks */
 export const isSchoolLeader = (roles: string[] = []) =>
@@ -32,6 +33,7 @@ export const isSchoolLeader = (roles: string[] = []) =>
 const SECTION_LABEL: Record<Section, string> = {
   batches: "Result batches",
   profile: "School profile",
+  designs: "Card designs",
   template: "Result sheet template",
   guide: "Guide",
   results: "Marks and approval",
@@ -235,6 +237,7 @@ export default function WorkspaceShell({
   const allNav: Array<{ hash: string; icon: typeof FileSpreadsheet; id: Section }> = [
     { hash: "#/", icon: FileSpreadsheet, id: "batches" },
     { hash: "#/profile", icon: School, id: "profile" },
+    { hash: "#/designs", icon: LayoutTemplate, id: "designs" },
     { hash: "#/template", icon: FileText, id: "template" },
     { hash: "#/results", icon: ClipboardCheck, id: "results" },
   ];

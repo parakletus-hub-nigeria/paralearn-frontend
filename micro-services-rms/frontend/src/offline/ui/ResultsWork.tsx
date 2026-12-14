@@ -369,6 +369,7 @@ async function cardContext(profile: SchoolProfile, board: ClassBoard, approval: 
     session: board.session,
     branding: { schoolName: profile.schoolName, motto: profile.motto, address: profile.address, phone: profile.phone, email: profile.email, color: profile.color, logo: profile.logo, nextTermBegins: profile.nextTermBegins },
     approval,
+    designs: profile.cardDesigns ?? [],
   };
 }
 
