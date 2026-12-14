@@ -251,6 +251,8 @@ async function getCoreJson(path: string, session: K12Session, label: string): Pr
 function parseStudentEntry(entry: unknown): (RosterStudent & { id?: string }) | null {
   if (!isRecord(entry)) return null;
   if (entry.isActive === false || entry.deletedAt != null) return null;
+  // A closed enrolment (the student moved class or was promoted) is not on this class's roster
+  if ((isRecord(entry.student) || isRecord(entry.user)) && typeof entry.status === "string" && entry.status.toLowerCase() !== "active") return null;
   const student = isRecord(entry.student) ? entry.student : isRecord(entry.user) ? entry.user : entry;
   if (student.isActive === false || student.deletedAt != null) return null;
   // Filter out non-student users if roles are attached and exclude student

@@ -514,7 +514,7 @@ const adminSlice = createSlice({
           state.classes = state.classes.map(cls => {
             if (cls.id === action.payload.id) {
               // Extract fresh counts from the detailed roster
-              const enrollments = action.payload.enrollments || action.payload.students || [];
+              const enrollments = (action.payload.enrollments || action.payload.students || []).filter((e: any) => !(e?.student || e?.classId) || !e.status || String(e.status).toLowerCase() === "active");
               const teacherAssignments = action.payload.teacherAssignments || action.payload.teachers || [];
               
               const teacherIds = new Set(teacherAssignments.map((a: any) => (a.teacherId || a.teacher?.id || a.id)));
