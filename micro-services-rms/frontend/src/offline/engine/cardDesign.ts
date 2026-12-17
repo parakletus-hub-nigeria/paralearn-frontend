@@ -113,6 +113,12 @@ export interface SheetColumn {
   sendAs?: "CA1" | "CA2" | "EXAM";
 }
 
+/** What a score heading says it's out of: 20 for "Second Test (20)", null when it doesn't say */
+export function headingMax(label: string): number | null {
+  const m = /(?:\(|\/|out of\s*)(\d{1,3})\)?\s*$/i.exec(label.trim());
+  return m ? Number(m[1]) : null;
+}
+
 export interface LabelledField {
   field: DetailField;
   label: string;
