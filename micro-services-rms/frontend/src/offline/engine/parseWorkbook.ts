@@ -240,7 +240,10 @@ function parseTeacherSheet(sheet: SheetRows, issues: SheetIssue[]): TeacherRecor
   const commentCol = find(/comment|remark/i);
   const presentCol = find(/present|attend/i);
   const openedCol = find(/opened|school days|days open|total days/i);
-  const skip = new Set([nameCol, classCol, commentCol, presentCol, openedCol, find(/^(s\/?n|no\.?|reg|admission)/i)]);
+  const ageCol = find(/^age$/i);
+  const sexCol = find(/^(sex|gender)$/i);
+  const punctualCol = find(/(times|days) punctual/i);
+  const skip = new Set([nameCol, classCol, commentCol, presentCol, openedCol, ageCol, sexCol, punctualCol, find(/^(s\/?n|no\.?|reg|admission)/i)]);
 
   const records: TeacherRecord[] = [];
   for (let r = headerIdx + 1; r < rows.length; r++) {
@@ -248,8 +251,10 @@ function parseTeacherSheet(sheet: SheetRows, issues: SheetIssue[]): TeacherRecor
     const name = cellText(row[nameCol]);
     if (!name) continue;
     const traits: Record<string, number> = {};
+    const unrated: string[] = [];
     header.forEach((h, c) => {
       if (!h || skip.has(c)) return;
+      if (isBlank(row[c])) unrated.push(h);
       const n = Number(cellText(row[c]));
       // Same rule as the K12 backend: a blank rating counts as 5
       traits[h] = isBlank(row[c]) || !Number.isFinite(n) ? 5 : Math.max(1, Math.min(5, n));
@@ -266,6 +271,10 @@ function parseTeacherSheet(sheet: SheetRows, issues: SheetIssue[]): TeacherRecor
       comment: commentCol >= 0 ? cellText(row[commentCol]) || null : null,
       daysPresent: num(presentCol),
       daysOpened: num(openedCol),
+      unrated,
+      age: ageCol >= 0 ? cellText(row[ageCol]) || null : null,
+      sex: sexCol >= 0 ? cellText(row[sexCol]) || null : null,
+      timesPunctual: num(punctualCol),
     });
   }
   return records;

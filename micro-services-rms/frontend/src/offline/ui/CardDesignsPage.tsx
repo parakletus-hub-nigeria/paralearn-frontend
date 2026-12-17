@@ -39,10 +39,12 @@ type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { k
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
 /** A sample class for the preview when the school has no batch yet */
-function sampleClass(className: string): ClassResult {
-  const subjects = ["English Language", "Mathematics", "Basic Science", "Social Studies", "Civic Education", "Computer Studies", "Agricultural Science", "Christian Religious Studies"];
-  const labels = ["1st CA", "2nd CA", "Exam"];
-  const maxes = [20, 20, 60];
+function sampleClass(className: string, design: CardDesign | null): ClassResult {
+  const subjects = design?.table.subjects?.length ? design.table.subjects : ["English Language", "Mathematics", "Basic Science", "Social Studies", "Civic Education", "Computer Studies", "Agricultural Science", "Christian Religious Studies"];
+  // A design with its own sheet headings previews those; "(10)" in a heading is what it's out of
+  const cols = design?.table.sheetColumns;
+  const labels = cols?.map((c) => c.key) ?? ["1st CA", "2nd CA", "Exam"];
+  const maxes = cols?.map((c) => Number(c.label.match(/\((\d+)\)/)?.[1]) || 20) ?? [20, 20, 60];
   const names = ["Adaeze Okafor", "Chinedu Eze", "Blessing Amadi", "Tobi Adeyemi", "Ngozi Nwosu"];
   const students = names.map((name, i) => ({
     row: i + 3,
@@ -156,7 +158,7 @@ export function CardDesignsPage({ subdomain, ownerKey, profile, onDesignsChange 
   // ── Preview: a real student when the latest batch has the class, otherwise a sample ──
   const previewNames = design ? classNames.filter((n) => designForClass(designs, n)?.id === design.id) : [];
   const previewName = previewNames.includes(previewClass) ? previewClass : previewNames[0] ?? design?.levels[0]?.replace(/\*/g, " 1").trim() ?? "Class";
-  const cls = useMemo(() => batchClasses.find((c) => c.name === previewName) ?? sampleClass(previewName), [batchClasses, previewName]);
+  const cls = useMemo(() => batchClasses.find((c) => c.name === previewName) ?? sampleClass(previewName, design), [batchClasses, previewName, design]);
   const student = cls.students[Math.min(studentIdx, cls.students.length - 1)];
   const timer = useRef<number | null>(null);
   useEffect(() => {
@@ -363,6 +365,19 @@ export function CardDesignsPage({ subdomain, ownerKey, profile, onDesignsChange 
                     <Plus size={14} aria-hidden /> Score heading
                   </button>
                 </div>
+                {design.table.subjects && (
+                  <label className="rms-field">
+                    <span>
+                      Subjects <small>One per line, in card order. Score sheets use these when ParaLearn has no subjects for a class.</small>
+                    </span>
+                    <textarea
+                      className="rms-input"
+                      rows={Math.min(12, Math.max(4, design.table.subjects.length))}
+                      value={design.table.subjects.join("\n")}
+                      onChange={(e) => update((d) => ({ ...d, table: { ...d.table, subjects: e.target.value.split("\n") } }))}
+                    />
+                  </label>
+                )}
                 <h3 className="rms-ds-sub">Columns</h3>
                 <OrderedPicker
                   all={COLUMN_KINDS.map((c) => ({ key: c.kind, label: c.label }))}

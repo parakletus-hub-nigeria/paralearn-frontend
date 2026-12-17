@@ -1,7 +1,8 @@
 import type { PDFImage, PDFPage } from "pdf-lib";
 import type { ClassResult, StudentResult, SubjectResult } from "../engine/types";
-import { designBands, gradeIn, ratingFor, type CardDesign, type DesignColumn, type DetailField } from "../engine/cardDesign";
-import { principalCommentFor, teacherCommentFor } from "../engine/grading";
+import { designBands, gradeIn, ratingFor, type CardDesign, type DesignColumn, type DetailField, type LabelledField } from "../engine/cardDesign";
+import { SUBJECT_MAX, principalCommentFor, teacherCommentFor } from "../engine/grading";
+import type { GradeBand } from "../engine/grading";
 import { cardColours } from "./schoolColour";
 import {
   A4,
@@ -37,6 +38,8 @@ import {
 const PAD = 28; // page margin; a little tighter than the ParaLearn card, as these cards are denser
 
 const two = (n: number) => n.toFixed(2);
+const isFail = (bands: GradeBand[], score: number) => gradeIn(bands, score).min === Math.min(...bands.map((b) => b.min));
+const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const whole = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** Every piece of fixed text on the design, to decide whether Noto Sans is needed */
@@ -55,6 +58,11 @@ export function designNeedsUnicode(design: CardDesign): boolean {
     design.remarks.headLabel,
     design.footer.stampLabel,
     design.footer.dateLabel,
+    ...(design.footer.signatures ?? []),
+    design.attendance?.title,
+    ...(design.attendance?.items ?? []).map((i) => i.label),
+    design.summary?.title,
+    ...(design.summary?.items ?? []).map((i) => i.label),
   ].some((t) => needsUnicodeFont(t));
 }
 
@@ -66,14 +74,18 @@ interface Col {
   value: (s: SubjectResult, i: number) => { text: string; fail?: boolean };
 }
 
-function detailValue(field: DetailField, s: StudentResult, ctx: CardContext, bandsGrade: string): string {
+function detailValue(field: DetailField, s: StudentResult, ctx: CardContext, bands: GradeBand[]): string {
   switch (field) {
     case "name":
       return s.name;
     case "admissionNo":
       return s.admissionNo || "";
     case "sex":
-      return "";
+      return s.sex || "";
+    case "age":
+      return s.age || "";
+    case "date":
+      return ctx.approval?.approvedOn || "";
     case "className":
       return s.className;
     case "session":
@@ -91,10 +103,24 @@ function detailValue(field: DetailField, s: StudentResult, ctx: CardContext, ban
     case "totalScore":
       return s.subjects.length ? `${whole(s.totalScore)} of ${s.totalObtainable}` : "";
     case "grade":
-      return s.subjects.length ? bandsGrade : "";
+      return s.subjects.length ? gradeIn(bands, s.average).grade : "";
     case "attendance":
       if (s.daysPresent === null) return "";
       return s.daysOpened ? `${s.daysPresent} of ${s.daysOpened} days` : `${s.daysPresent} days`;
+    case "timesOpened":
+      return s.daysOpened === null ? "" : String(s.daysOpened);
+    case "timesPresent":
+      return s.daysPresent === null ? "" : String(s.daysPresent);
+    case "timesPunctual":
+      return s.timesPunctual == null ? "" : String(s.timesPunctual);
+    case "timesAbsent":
+      return s.daysOpened === null || s.daysPresent === null ? "" : String(Math.max(0, s.daysOpened - s.daysPresent));
+    case "subjectsPassed":
+      return s.subjects.length ? `${s.subjects.filter((x) => !isFail(bands, x.total)).length} of ${s.subjects.length}` : "";
+    case "passFail":
+      return s.subjects.length ? (isFail(bands, s.average) ? "Fail" : "Pass") : "";
+    case "blank":
+      return "";
   }
 }
 
@@ -116,8 +142,17 @@ export function drawDesignedCard(
   const headFill = hexToRgb(colours.soft);
   const W = A4.w - 2 * PAD;
   const bands = designBands(design);
-  const overall = gradeIn(bands, student.average);
+  // Subjects in the card's order; any the design doesn't list follow in sheet order
+  const order = new Map((design.table.subjects ?? []).map((s, i) => [nameKey(s), i]));
+  const rank = (s: SubjectResult) => order.get(nameKey(s.subject)) ?? order.size;
+  const subjects = [...student.subjects].sort((a, b) => rank(a) - rank(b));
   let y = A4.h - PAD;
+
+  const drawFooter = () => {
+    const version = design.version ? ` v${design.version}` : "";
+    text(page, `${design.name}${version}  |  Made with ParaLearn Results`, PAD, PAD - 10, 6.5, fonts.regular, MUTED);
+    text(page, `${student.className}  |  Row ${student.row}`, PAD, PAD - 10, 6.5, fonts.regular, MUTED, "right", W);
+  };
 
   // ── Header ───────────────────────────────────────────────────────────────
   const logoSize = 58;
@@ -164,7 +199,7 @@ export function drawDesignedCard(
     const label = `${d.label.toUpperCase()}:`;
     const lw = Math.min(fonts.bold.widthOfTextAtSize(fit(fonts.bold, label, 7.5, w * 0.6), 7.5) + 5, w * 0.6);
     text(page, fit(fonts.bold, label, 7.5, w * 0.6), x, y, 7.5, fonts.bold, INK);
-    const value = detailValue(d.field, student, ctx, overall.grade);
+    const value = detailValue(d.field, student, ctx, bands);
     const vs = fitSize(fonts.regular, value, 9.5, 7, w - lw) ?? 7;
     text(page, fit(fonts.regular, value, vs, w - lw), x + lw, y, vs, fonts.regular, INK);
     page.drawLine({ start: { x: x + lw - 2, y: y - 3 }, end: { x: x + w, y: y - 3 }, thickness: 0.4, color: MUTED });
@@ -185,16 +220,31 @@ export function drawDesignedCard(
   const sectionH = (n: number) => traitHeadH + n * traitRowH;
   const keyLines = design.traits.key.length;
   const keyH = keyLines ? 14 + keyLines * 10 : 0;
+  const keyAt = design.traits.keyAt ?? "column";
+  const keySide = keyAt === "side" && side;
+  const keyWide = keyAt === "wide";
+  const attendance = design.attendance;
+  const attendanceH = attendance ? traitHeadH + attendance.items.length * traitRowH : 0;
+  // The summary's items, two to a row unless marked wide
+  const summaryRows: LabelledField[][] = [];
+  for (const item of design.summary?.items ?? []) {
+    const last = summaryRows[summaryRows.length - 1];
+    if (!item.wide && last?.length === 1 && !last[0].wide) last.push(item);
+    else summaryRows.push([item]);
+  }
+  const summaryRowH = 16;
+  const summaryH = summaryRows.length ? (design.summary?.title ? 13 : 0) + summaryRows.length * summaryRowH + 4 : 0;
 
   // Below the table: two columns. Left takes the first section; right takes the rest and the key
-  const leftBlocks = lowerSections.slice(0, 1).map((s) => sectionH(s.traits.length));
-  const rightBlocks = [...lowerSections.slice(1).map((s) => sectionH(s.traits.length)), keyH].filter((h) => h > 0);
+  const leftBlocks = [attendanceH, ...lowerSections.slice(0, 1).map((s) => sectionH(s.traits.length))].filter((h) => h > 0);
+  const rightBlocks = [...lowerSections.slice(1).map((s) => sectionH(s.traits.length)), keyWide || keySide ? 0 : keyH].filter((h) => h > 0);
   const stack = (hs: number[]) => hs.reduce((a, h) => a + h, 0) + Math.max(0, hs.length - 1) * 8;
   const lowerH = Math.max(stack(leftBlocks), stack(rightBlocks));
-  const remarksH = 2 * 30 + 32; // two remarks, then stamp and date
+  const remarkCount = design.remarks.hideTeacher ? 1 : 2;
+  const remarksH = remarkCount * 30 + 32; // the remarks, then stamp and date
   const footerH = 14;
   const tableTop = y - 4;
-  const tableBottomLimit = PAD + footerH + remarksH + (lowerH ? lowerH + 12 : 0);
+  const tableBottomLimit = PAD + footerH + remarksH + (lowerH ? lowerH + 12 : 0) + (keyWide ? keyH + 6 : 0) + summaryH;
 
   // ── Subject table ──────────────────────────────────────────────────────────
   const sideW = side ? Math.min(178, W * 0.33) : 0;
@@ -203,8 +253,37 @@ export function drawDesignedCard(
   const cols: Col[] = [];
   if (design.table.numbered) cols.push({ w: 16, head: "", align: "center", value: (_s, i) => ({ text: String(i + 1) }) });
   const numW = 34;
+  // Tests and the exam come from the design's own sheet headings, so a column nobody filled still prints
+  const sheetCols = design.table.sheetColumns ?? comps.map((comp) => ({ key: comp.key, label: comp.label }));
+  // Wide enough to print headings like "Second Test" at full size
+  const headW = (label: string) => Math.max(numW, Math.min(62, fonts.bold.widthOfTextAtSize(label, 7.5) + 8));
+  const scoreCol = (key: string, label: string, sub?: string) =>
+    cols.push({
+      w: headW(label),
+      head: label,
+      sub,
+      align: "center",
+      value: (s) => ({ text: s.scores[key] === undefined ? "" : whole(s.scores[key]) }),
+    });
   const addCol = (c: DesignColumn) => {
     switch (c.kind) {
+      case "tests":
+        sheetCols.forEach((sc, i) => {
+          if (sc.key !== "EXAM") scoreCol(sc.key, design.table.scoreLabels[i]?.label || sc.label, design.table.scoreLabels[i]?.sub);
+        });
+        break;
+      case "testsTotal":
+        cols.push({ w: headW(c.label), head: c.label, sub: c.sub, align: "center", value: (s) => {
+          const tests = Object.entries(s.scores).filter(([key]) => key !== "EXAM");
+          return { text: tests.length ? whole(Math.round(tests.reduce((a, [, v]) => a + v, 0) * 100) / 100) : "" };
+        } });
+        break;
+      case "exam":
+        scoreCol("EXAM", c.label || "Exam", c.sub);
+        break;
+      case "maxMarks":
+        cols.push({ w: 50, head: c.label, sub: c.sub, align: "center", value: () => ({ text: String(SUBJECT_MAX) }) });
+        break;
       case "scores":
         comps.forEach((comp, ci) => {
           const l = design.table.scoreLabels[ci];
@@ -262,8 +341,10 @@ export function drawDesignedCard(
   cols.splice(subjectAt, 0, { w: subjectW, head: design.table.subjectLabel, align: "left", value: (s) => ({ text: s.subject.toUpperCase() }) });
 
   const headH = 24;
-  const rows = Math.max(student.subjects.length, 1);
-  const sideNeed = sideSection ? sectionH(sideSection.traits.length) : 0;
+  const totalRow = !!design.table.totalRow && subjects.length > 0;
+  const rows = Math.max(subjects.length, 1) + (totalRow ? 1 : 0);
+  const sideKeyH = keySide && keyH ? keyH + 8 : 0;
+  const sideNeed = sideSection ? sideKeyH + sectionH(sideSection.traits.length) : 0;
   const room = tableTop - tableBottomLimit - headH;
   const rowH = Math.max(9, Math.min(19, room / rows));
   const tableH = headH + rows * rowH;
@@ -296,7 +377,7 @@ export function drawDesignedCard(
     box(page, PAD, ry, tableW, rowH, { border: INK });
     text(page, "No scores were entered for this student.", PAD + 6, ry - rowH + (rowH - size) / 2 + 1, size, fonts.italic, MUTED);
   }
-  student.subjects.forEach((s, i) => {
+  subjects.forEach((s, i) => {
     let cx = PAD;
     for (const c of cols) {
       const v = c.value(s, i);
@@ -307,6 +388,16 @@ export function drawDesignedCard(
     }
     ry -= rowH;
   });
+  if (totalRow) {
+    let cx = PAD;
+    cols.forEach((c, ci) => {
+      const kind = ci > subjectAt ? design.table.columns[ci - subjectAt - 1]?.kind : undefined;
+      const t = ci === subjectAt ? "TOTAL" : kind === "maxMarks" ? String(student.totalObtainable) : kind === "total" ? whole(student.totalScore) : "";
+      if (t) text(page, t, cx + 3, ry - rowH + (rowH - size) / 2 + 1.5, size, fonts.bold, INK, ci === subjectAt ? "right" : "center", c.w - 6);
+      cx += c.w;
+    });
+    ry -= rowH;
+  }
   // Grid
   page.drawRectangle({ x: PAD, y: tableTop - tableH, width: tableW, height: tableH, borderColor: INK, borderWidth: 0.7 });
   for (let r = 1; r <= rows; r++) {
@@ -322,18 +413,25 @@ export function drawDesignedCard(
 
   // ── Trait tables ───────────────────────────────────────────────────────────
   const drawSection = (title: string, traits: string[], sx: number, sy: number, sw: number) => {
-    const boxW = 13;
-    const nameW = sw - boxW * scale.length;
+    // One box to hold the rating itself, or a column per rating to tick
+    const single = !!design.traits.single;
+    const boxes = single ? 1 : scale.length;
+    const boxW = single ? 26 : 13;
+    const nameW = sw - boxW * boxes;
     const h = sectionH(traits.length);
     box(page, sx, sy, sw, traitHeadH, { fill: headFill });
-    text(page, fit(fonts.bold, title.toUpperCase(), 7, nameW - 6), sx + 3, sy - 10, 7, fonts.bold, INK);
-    scale.forEach((n, i) => text(page, String(n), sx + nameW + i * boxW, sy - 10, 7, fonts.bold, INK, "center", boxW));
+    const titleSize = fitSize(fonts.bold, title.toUpperCase(), 7, 5.5, (single ? sw : nameW) - 6) ?? 5.5;
+    text(page, fit(fonts.bold, title.toUpperCase(), titleSize, (single ? sw : nameW) - 6), sx + 3, sy - 10, titleSize, fonts.bold, INK);
+    if (!single) scale.forEach((n, i) => text(page, String(n), sx + nameW + i * boxW, sy - 10, 7, fonts.bold, INK, "center", boxW));
     traits.forEach((t, r) => {
       const ty = sy - traitHeadH - r * traitRowH;
       const label = `${r + 1}. ${t}`;
       text(page, fit(fonts.regular, label, 7.5, nameW - 6), sx + 3, ty - 8, 7.5, fonts.regular, INK);
-      const rating = ratingFor(student.traits, t, scale);
-      const at = rating === null ? -1 : scale.indexOf(rating);
+      // A rating the teacher left blank stays blank here, to be filled in by hand
+      const unrated = student.unrated?.some((u) => nameKey(u) === nameKey(t));
+      const rating = unrated ? null : ratingFor(student.traits, t, scale);
+      if (single && rating !== null) text(page, String(rating), sx + nameW, ty - 8, 7.5, fonts.bold, INK, "center", boxW);
+      const at = single || rating === null ? -1 : scale.indexOf(rating);
       if (at >= 0) {
         // A tick, drawn as two strokes so it prints the same in every font
         const cx = sx + nameW + at * boxW + boxW / 2;
@@ -344,9 +442,9 @@ export function drawDesignedCard(
       page.drawLine({ start: { x: sx, y: ty - traitRowH }, end: { x: sx + sw, y: ty - traitRowH }, thickness: 0.3, color: LINE });
     });
     page.drawRectangle({ x: sx, y: sy - h, width: sw, height: h, borderColor: INK, borderWidth: 0.6 });
-    for (let i = 0; i <= scale.length - 1; i++) {
+    for (let i = 0; i < boxes; i++) {
       const lx = sx + nameW + i * boxW;
-      page.drawLine({ start: { x: lx, y: sy }, end: { x: lx, y: sy - h }, thickness: 0.4, color: INK });
+      page.drawLine({ start: { x: lx, y: single ? sy - traitHeadH : sy }, end: { x: lx, y: sy - h }, thickness: 0.4, color: INK });
     }
     return h;
   };
@@ -357,27 +455,71 @@ export function drawDesignedCard(
     return keyH;
   };
 
-  if (sideSection) drawSection(sideSection.title, sideSection.traits, PAD + tableW + 8, tableTop, sideW);
+  if (sideSection) {
+    if (sideKeyH) drawKey(PAD + tableW + 8, tableTop, sideW);
+    drawSection(sideSection.title, sideSection.traits, PAD + tableW + 8, tableTop - sideKeyH, sideW);
+  }
+
+  const drawAttendance = (ax: number, ay: number, aw: number) => {
+    if (!attendance) return;
+    const valueW = 46;
+    box(page, ax, ay, aw, traitHeadH, { fill: headFill });
+    text(page, fit(fonts.bold, attendance.title.toUpperCase(), 7, aw - 6), ax + 3, ay - 10, 7, fonts.bold, INK);
+    attendance.items.forEach((item, r) => {
+      const ty = ay - traitHeadH - r * traitRowH;
+      text(page, fit(fonts.regular, item.label, 7.5, aw - valueW - 6), ax + 3, ty - 8, 7.5, fonts.regular, INK);
+      const v = detailValue(item.field, student, ctx, bands);
+      if (v) text(page, fit(fonts.bold, v, 7.5, valueW - 4), ax + aw - valueW, ty - 8, 7.5, fonts.bold, INK, "center", valueW);
+      page.drawLine({ start: { x: ax, y: ty }, end: { x: ax + aw, y: ty }, thickness: 0.3, color: LINE });
+    });
+    page.drawRectangle({ x: ax, y: ay - attendanceH, width: aw, height: attendanceH, borderColor: INK, borderWidth: 0.6 });
+    page.drawLine({ start: { x: ax + aw - valueW, y: ay - traitHeadH }, end: { x: ax + aw - valueW, y: ay - attendanceH }, thickness: 0.4, color: INK });
+  };
 
   let ly = tableTop - Math.max(tableH, sideNeed) - 12;
   if (lowerH) {
     const colW = (W - 12) / 2;
-    if (lowerSections[0]) drawSection(lowerSections[0].title, lowerSections[0].traits, PAD, ly, colW);
+    drawAttendance(PAD, ly, colW);
+    const under = attendance ? attendanceH + 8 : 0;
+    if (lowerSections[0]) drawSection(lowerSections[0].title, lowerSections[0].traits, PAD, ly - under, colW);
     let ry2 = ly;
     for (const s of lowerSections.slice(1)) {
       ry2 -= drawSection(s.title, s.traits, PAD + colW + 12, ry2, colW) + 8;
     }
-    drawKey(PAD + colW + 12, ry2, colW);
+    if (!keyWide && !keySide) drawKey(PAD + colW + 12, ry2, colW);
     ly -= lowerH + 12;
-  } else if (keyLines) {
+    if (keyWide && keyLines) ly -= drawKey(PAD, ly + 4, W) + 6;
+  } else if (keyLines && !keySide) {
     ly -= drawKey(PAD, ly, W) + 8;
+  }
+
+  // ── Summary lines ──────────────────────────────────────────────────────────
+  if (summaryRows.length) {
+    if (design.summary?.title) {
+      text(page, fit(fonts.bold, design.summary.title.toUpperCase(), 8, W), PAD, ly - 6, 8, fonts.bold, accentText);
+      ly -= 13;
+    }
+    for (const row of summaryRows) {
+      row.forEach((item, i) => {
+        const w = item.wide ? W : W / 2 - (i === 0 ? 8 : 0);
+        const sx0 = PAD + i * (W / 2);
+        const label = fit(fonts.bold, `${item.label}:`, 8, w * 0.6);
+        const lw = fonts.bold.widthOfTextAtSize(label, 8) + 5;
+        text(page, label, sx0, ly - 10, 8, fonts.bold, INK);
+        const value = detailValue(item.field, student, ctx, bands);
+        if (value) text(page, fit(fonts.regular, value, 9, w - lw), sx0 + lw, ly - 10, 9, fonts.regular, INK);
+        page.drawLine({ start: { x: sx0 + lw - 2, y: ly - 13 }, end: { x: sx0 + w, y: ly - 13 }, thickness: 0.4, color: MUTED });
+      });
+      ly -= summaryRowH;
+    }
+    ly -= 4;
   }
 
   // ── Remarks ────────────────────────────────────────────────────────────────
   const autoTeacher = student.teacherComment === teacherCommentFor(student.average);
   const autoHead = student.principalComment === principalCommentFor(student.average);
   const remarks: Array<[string, string]> = [
-    [design.remarks.teacherLabel, autoTeacher && !design.remarks.autoTeacher ? "" : student.teacherComment],
+    ...(design.remarks.hideTeacher ? [] : [[design.remarks.teacherLabel, autoTeacher && !design.remarks.autoTeacher ? "" : student.teacherComment] as [string, string]]),
     [design.remarks.headLabel, autoHead && !design.remarks.autoHead ? "" : student.principalComment],
   ];
   // Spare space goes to the remarks, which are often written by hand
@@ -396,6 +538,24 @@ export function drawDesignedCard(
   }
 
   // ── Stamp and date ─────────────────────────────────────────────────────────
+  const signatures = design.footer.signatures ?? [];
+  if (signatures.length) {
+    const sw = W / Math.max(2, signatures.length);
+    signatures.forEach((label, i) => {
+      // One signature sits on the right, where the head signs
+      const x0 = signatures.length === 1 ? PAD + W - sw : PAD + i * sw;
+      const lx = signatures.length > 1 && i === signatures.length - 1 ? x0 + 30 : x0;
+      const lineW = sw - 30;
+      if (stampImage && i === signatures.length - 1) {
+        const k = Math.min(70 / stampImage.width, 28 / stampImage.height);
+        page.drawImage(stampImage, { x: lx + (lineW - stampImage.width * k) / 2, y: ly - 14, width: stampImage.width * k, height: stampImage.height * k });
+      }
+      page.drawLine({ start: { x: lx, y: ly - 16 }, end: { x: lx + lineW, y: ly - 16 }, thickness: 0.5, color: INK });
+      text(page, fit(fonts.bold, label, 8, lineW), lx, ly - 26, 8, fonts.bold, INK, "center", lineW);
+    });
+    drawFooter();
+    return;
+  }
   const stampLabel = `${(design.footer.stampLabel || "School stamp").toUpperCase()}:`;
   text(page, stampLabel, PAD, ly - 12, 7.5, fonts.bold, INK);
   const sx = PAD + fonts.bold.widthOfTextAtSize(stampLabel, 7.5) + 6;
@@ -413,8 +573,5 @@ export function drawDesignedCard(
   if (ctx.approval?.approvedOn) text(page, fit(fonts.regular, ctx.approval.approvedOn, 9, PAD + W - dvx), dvx, ly - 12, 9, fonts.regular, INK);
   page.drawLine({ start: { x: dvx, y: ly - 15 }, end: { x: PAD + W, y: ly - 15 }, thickness: 0.4, color: MUTED });
 
-  // ── Footer ─────────────────────────────────────────────────────────────────
-  const version = design.version ? ` v${design.version}` : "";
-  text(page, `${design.name}${version}  |  Made with ParaLearn Results`, PAD, PAD - 10, 6.5, fonts.regular, MUTED);
-  text(page, `${student.className}  |  Row ${student.row}`, PAD, PAD - 10, 6.5, fonts.regular, MUTED, "right", W);
+  drawFooter();
 }

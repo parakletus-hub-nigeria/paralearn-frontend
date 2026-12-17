@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { designForClass, type CardDesign } from "./cardDesign";
 import { SCORE_COLUMNS, type ScoreColumnKey } from "./csvTemplate";
 
 /**
@@ -27,6 +28,16 @@ export interface SubjectSheetOptions {
   scoreColumns: ScoreColumnKey[];
   rowsPerClass: number;
   roster?: SheetRosterClass[];
+  /** The school's card designs. A class whose design names its own score columns gets those headings */
+  designs?: CardDesign[];
+}
+
+/** The score headings for a class: its card design's own, or the ones ticked on the template page */
+export function scoreLabelsFor(className: string, opts: Pick<SubjectSheetOptions, "scoreColumns" | "designs">): string[] {
+  return (
+    designForClass(opts.designs ?? [], className)?.table.sheetColumns?.map((c) => c.label) ??
+    SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label)
+  );
 }
 
 const classKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
@@ -108,18 +119,42 @@ function writeWorkbook(wb: XLSX.WorkBook): Uint8Array {
 export function buildSingleSubjectWorkbook(
   className: string,
   subjectName: string,
-  opts: Pick<SubjectSheetOptions, "scoreColumns" | "rowsPerClass" | "roster">
+  opts: Pick<SubjectSheetOptions, "scoreColumns" | "rowsPerClass" | "roster" | "designs">
 ): Uint8Array {
   if (!classOffers(className, subjectName, opts.roster)) {
     throw new Error(`${className} doesn't offer ${subjectName}.`);
   }
-  const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
+  const labels = scoreLabelsFor(className, opts);
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
   const sheet = buildTabSheet(className, subjectName, labels, rosterMap.get(classKey(className)), opts.rowsPerClass);
   XLSX.utils.book_append_sheet(wb, sheet, safeTabName(`${className} - ${subjectName}`, used));
   return writeWorkbook(wb);
+}
+
+/**
+ * The "Teacher Data" tab for a class whose card asks for more than scores: one row per student with
+ * age, sex, attendance, the class teacher's comment and a 1 to 5 rating for each trait on the card.
+ */
+function buildTeacherTab(
+  className: string,
+  design: CardDesign,
+  students: Array<{ name: string }> | undefined,
+  rowsPerClass: number
+): XLSX.WorkSheet {
+  const traits = [...new Set(design.traits.sections.flatMap((s) => s.traits).map((t) => t.trim()).filter(Boolean))];
+  const header = ["S/N", "Student Name", "Class", "Age", "Sex", "Times School Opened", "Times Present"];
+  if (design.attendance?.items.some((i) => i.field === "timesPunctual")) header.push("Times Punctual");
+  if (!design.remarks.hideTeacher) header.push("Class Teacher's Comment");
+  header.push(...traits);
+  const names = students?.length ? students.map((s) => s.name) : Array<string>(Math.max(1, rowsPerClass)).fill("");
+  const sheet = XLSX.utils.aoa_to_sheet([
+    header,
+    ...names.map((name, i) => [i + 1, name, className, ...Array(header.length - 3).fill("")]),
+  ]);
+  sheet["!cols"] = header.map((h) => ({ wch: h === "S/N" ? 6 : /name/i.test(h) ? 30 : /comment/i.test(h) ? 40 : Math.max(8, h.length + 2) }));
+  return sheet;
 }
 
 /**
@@ -131,7 +166,7 @@ export function buildSingleSubjectWorkbook(
  *   Row 3+: 1      | Ada Obi      | STU-001      |        |        |       |        |
  */
 export function buildClassWorkbook(className: string, opts: SubjectSheetOptions): Uint8Array {
-  const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
+  const labels = scoreLabelsFor(className, opts);
   if (!labels.length) throw new Error("Pick at least one score column.");
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const students = rosterMap.get(classKey(className));
@@ -177,19 +212,22 @@ export function buildClassWorkbook(className: string, opts: SubjectSheetOptions)
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheet, safeTabName(className, new Set<string>()));
+  const design = designForClass(opts.designs ?? [], className);
+  if (design?.table.sheetColumns) {
+    XLSX.utils.book_append_sheet(wb, buildTeacherTab(className, design, students, opts.rowsPerClass), "Teacher Data");
+  }
   return writeWorkbook(wb);
 }
 
 /** All Classes + 1 Subject -> 1 .xlsx with 1 tab per class */
 export function buildSubjectWorkbook(subjectName: string, opts: SubjectSheetOptions): Uint8Array {
-  const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
   const classes = classesForSubject(subjectName, opts);
   if (!classes.length) throw new Error(`No class offers ${subjectName}.`);
   for (const cls of classes) {
-    const sheet = buildTabSheet(cls, subjectName, labels, rosterMap.get(classKey(cls)), opts.rowsPerClass);
+    const sheet = buildTabSheet(cls, subjectName, scoreLabelsFor(cls, opts), rosterMap.get(classKey(cls)), opts.rowsPerClass);
     XLSX.utils.book_append_sheet(wb, sheet, safeTabName(cls, used));
   }
   return writeWorkbook(wb);

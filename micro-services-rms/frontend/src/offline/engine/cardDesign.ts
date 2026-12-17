@@ -25,7 +25,16 @@ export type DetailField =
   | "position"
   | "totalScore"
   | "grade"
-  | "attendance";
+  | "attendance"
+  | "age"
+  | "date"
+  | "timesOpened"
+  | "timesPresent"
+  | "timesPunctual"
+  | "timesAbsent"
+  | "subjectsPassed"
+  | "passFail"
+  | "blank"; // a line to write on by hand
 
 export const DETAIL_FIELDS: Array<{ field: DetailField; label: string }> = [
   { field: "name", label: "Name" },
@@ -41,11 +50,17 @@ export const DETAIL_FIELDS: Array<{ field: DetailField; label: string }> = [
   { field: "totalScore", label: "Total score" },
   { field: "grade", label: "Overall grade" },
   { field: "attendance", label: "Attendance" },
+  { field: "age", label: "Age" },
+  { field: "date", label: "Date" },
 ];
 
 /** Columns of the subject table after the subject name */
 export type ColumnKind =
   | "scores" // one column per score in the sheet (Test 1, Test 2, Exam …), labelled by `scoreLabels`
+  | "tests" // the score columns before the exam
+  | "testsTotal" // their sum, e.g. "Mid Summary"
+  | "exam"
+  | "maxMarks" // what the subject is out of
   | "total"
   | "grade"
   | "remark"
@@ -57,6 +72,10 @@ export type ColumnKind =
 
 export const COLUMN_KINDS: Array<{ kind: ColumnKind; label: string }> = [
   { kind: "scores", label: "Scores (one column each)" },
+  { kind: "tests", label: "Tests (one column each)" },
+  { kind: "testsTotal", label: "Sum of tests" },
+  { kind: "exam", label: "Exam" },
+  { kind: "maxMarks", label: "Maximum marks" },
   { kind: "total", label: "Total" },
   { kind: "grade", label: "Grade" },
   { kind: "remark", label: "Remark" },
@@ -79,6 +98,26 @@ export interface DesignColumn {
 export interface ScoreLabel {
   label: string;
   sub?: string;
+}
+
+/**
+ * A score column on the Excel sheets made for a design's classes. ParaLearn stores only 1st CA
+ * (20), 2nd CA (20) and Exam (60), so `sendAs` says where the marks go when they're sent: columns
+ * with the same target are added together. Without one, the column only prints on the card.
+ */
+export interface SheetColumn {
+  /** The key parseWorkbook gives this heading */
+  key: string;
+  /** e.g. "First Test (10)" */
+  label: string;
+  sendAs?: "CA1" | "CA2" | "EXAM";
+}
+
+export interface LabelledField {
+  field: DetailField;
+  label: string;
+  /** Takes the whole row */
+  wide?: boolean;
 }
 
 export interface TraitSection {
@@ -109,7 +148,17 @@ export interface CardDesign {
     numbered: boolean;
     scoreLabels: ScoreLabel[];
     columns: DesignColumn[];
+    /** Headings for this design's Excel sheets; the usual 1st CA, 2nd CA, Exam when missing */
+    sheetColumns?: SheetColumn[];
+    /** Subjects in card order; others follow in sheet order */
+    subjects?: string[];
+    /** A last row adding up the marks */
+    totalRow?: boolean;
   };
+  /** Small attendance table above the first trait section */
+  attendance?: { title: string; items: LabelledField[] };
+  /** Lines between the ratings and the remarks, two to a row */
+  summary?: { title: string; items: LabelledField[] };
   traits: {
     /** Below the subject table, or in a column beside it */
     placement: "below" | "side";
@@ -118,6 +167,10 @@ export interface CardDesign {
     sections: TraitSection[];
     keyTitle: string;
     key: string[];
+    /** Where the key goes: beside the trait tables (usual), across the page, or on top of the side column */
+    keyAt?: "column" | "wide" | "side";
+    /** One box per trait to write the rating in, instead of a column per rating */
+    single?: boolean;
   };
   remarks: {
     teacherLabel: string;
@@ -125,10 +178,14 @@ export interface CardDesign {
     /** Print the automatic comment when the sheet has none; otherwise leave a line to write on */
     autoTeacher: boolean;
     autoHead: boolean;
+    /** The card has no class teacher's remark */
+    hideTeacher?: boolean;
   };
   footer: {
     stampLabel: string;
     dateLabel: string;
+    /** Signature lines, left to right, instead of the stamp and date; an approved stamp goes over the last */
+    signatures?: string[];
   };
   /** The school's grade bands for these classes; empty means the default bands */
   grading: GradeBand[];
@@ -344,7 +401,236 @@ export const CLASSIC: CardDesign = {
   grading: [],
 };
 
-export const STARTER_DESIGNS: CardDesign[] = [DIOCESAN_PRIMARY, DIOCESAN_SECONDARY, CLASSIC];
+/**
+ * Havilah Academy Schools, primary booklet: First Test, Second Test, Project and Third Test (10
+ * each), Mid Summary (their sum, 40), Exam (60), Total. Attendance and psychomotor beside the
+ * affective areas, then the assessment analysis, two comments and two signatures.
+ */
+export const HAVILAH_PRIMARY: CardDesign = {
+  id: "primary-booklet",
+  name: "Primary booklet",
+  version: 0,
+  levels: ["BASIC*", "B.*", "PRIMARY*"],
+  header: { lines: ["PRIMARY CONTINUOUS ASSESSMENT & REPORT BOOKLET"], banner: "TERMLY RESULT" },
+  details: [
+    { field: "name", label: "Name" },
+    { field: "date", label: "Date" },
+    { field: "age", label: "Age" },
+    { field: "className", label: "Class" },
+    { field: "sex", label: "Sex" },
+    { field: "term", label: "Term" },
+    { field: "session", label: "Year" },
+    { field: "onRoll", label: "Population" },
+    { field: "nextTermBegins", label: "Next term begins" },
+  ],
+  table: {
+    subjectLabel: "Subjects",
+    numbered: false,
+    scoreLabels: [
+      { label: "First Test", sub: "10" },
+      { label: "Second Test", sub: "10" },
+      { label: "Project", sub: "10" },
+      { label: "Third Test", sub: "10" },
+      { label: "Exam", sub: "60" },
+    ],
+    columns: [
+      { kind: "tests", label: "" },
+      { kind: "testsTotal", label: "Mid Summary", sub: "40" },
+      { kind: "exam", label: "Exam", sub: "60" },
+      { kind: "total", label: "Total", sub: "100" },
+    ],
+    sheetColumns: [
+      { key: "CA1", label: "First Test (10)", sendAs: "CA1" },
+      { key: "CA2", label: "Second Test (10)", sendAs: "CA1" },
+      { key: "PROJECT_10_", label: "Project (10)", sendAs: "CA2" },
+      { key: "CA3", label: "Third Test (10)", sendAs: "CA2" },
+      { key: "EXAM", label: "Exam (60)", sendAs: "EXAM" },
+    ],
+    subjects: [
+      "English Language",
+      "Mathematics",
+      "Reading",
+      "Literature",
+      "Igbo Language",
+      "Social Studies",
+      "Primary Science",
+      "Agriculture",
+      "Health Education",
+      "C.R.K.",
+      "Computer Science",
+      "Fine Art",
+      "Writing",
+      "Home Economics",
+      "Logic",
+      "French",
+      "Quantitative Reasoning",
+      "Verbal Reasoning",
+    ],
+  },
+  attendance: {
+    title: "Frequencies & attendances",
+    items: [
+      { field: "timesOpened", label: "No of times school opened" },
+      { field: "timesPresent", label: "No of times present" },
+      { field: "timesPunctual", label: "No of times punctual" },
+      { field: "timesAbsent", label: "No of times absent" },
+    ],
+  },
+  traits: {
+    placement: "below",
+    scale: [5, 4, 3, 2, 1],
+    sections: [
+      {
+        title: "Psychomotor skills",
+        traits: ["Handwriting", "Verbal Fluency", "Games", "Sports", "Handling Tools", "Drawing & Painting", "Musical Skills"],
+      },
+      {
+        title: "Affective areas",
+        traits: [
+          "Punctuality",
+          "Neatness",
+          "Politeness",
+          "Honesty",
+          "Relationship",
+          "Leadership",
+          "Helping Others",
+          "Emotional Stability",
+          "Health",
+          "Attitude to School Work",
+          "Attentiveness",
+          "Perseverance",
+          "Speaking/Hand Writing",
+        ],
+      },
+    ],
+    keyTitle: "Keys to rating & grading",
+    key: [
+      "5 = Excellent     4 = V. Good     3 = Good     2 = Fair     1 = Poor",
+      "90-100% = A (Distinction)     70-89% = B (Very Good)     50-69% = C (Good)     40-49% = D (Pass)     0-39% = F (Fail)",
+    ],
+    keyAt: "wide",
+  },
+  summary: {
+    title: "Assessment analysis",
+    items: [
+      { field: "totalScore", label: "Total" },
+      { field: "average", label: "Average" },
+      { field: "onRoll", label: "No of pupils in class" },
+      { field: "position", label: "Position in class" },
+    ],
+  },
+  remarks: { teacherLabel: "Class teacher's comment", headLabel: "Head teacher's comment", autoTeacher: false, autoHead: true },
+  footer: { stampLabel: "School stamp", dateLabel: "Date", signatures: ["Class Teacher's Sign.", "School Head's Sign."] },
+  grading: [
+    { grade: "A", min: 90, remark: "Distinction" },
+    { grade: "B", min: 70, remark: "Very Good" },
+    { grade: "C", min: 50, remark: "Good" },
+    { grade: "D", min: 40, remark: "Pass" },
+    { grade: "F", min: 0, remark: "Fail" },
+  ],
+};
+
+/**
+ * Havilah Academy Schools, nursery booklet: one mark per subject out of 100 with a remark, the
+ * keys and a single-box behaviour rating beside the table, then lines the office writes on.
+ */
+export const HAVILAH_NURSERY: CardDesign = {
+  id: "nursery-booklet",
+  name: "Nursery booklet",
+  version: 0,
+  levels: ["PRE-NURSERY*", "NURSERY*", "CRECHE*", "KG*"],
+  header: { lines: ["NURSERY CONTINUOUS ASSESSMENT & REPORT BOOKLET"], banner: "TERMLY RESULT" },
+  details: [
+    { field: "name", label: "Name" },
+    { field: "session", label: "Assessment chart" },
+    { field: "className", label: "Class" },
+    { field: "term", label: "Term" },
+    { field: "age", label: "Age" },
+    { field: "sex", label: "Sex" },
+  ],
+  table: {
+    subjectLabel: "Subject",
+    numbered: false,
+    scoreLabels: [{ label: "Marks Scored", sub: "100" }],
+    columns: [
+      { kind: "maxMarks", label: "Max. Marks", sub: "Obtainable" },
+      { kind: "total", label: "Marks", sub: "Scored" },
+      { kind: "remark", label: "Remarks" },
+    ],
+    sheetColumns: [{ key: "MARKS_SCORED_100_", label: "Marks Scored (100)" }],
+    subjects: [
+      "English/Recognition/Writing",
+      "Mathematics/Counting/Writing",
+      "Igbo Language",
+      "Moral Instruction",
+      "Health Habit",
+      "Social Habit",
+      "Rhymes",
+      "Science",
+      "Writing",
+      "Religious Knowledge",
+      "Drawing/Painting",
+    ],
+    totalRow: true,
+  },
+  traits: {
+    placement: "side",
+    scale: [5, 4, 3, 2, 1],
+    sections: [
+      {
+        title: "Social behavioural rating over 5",
+        traits: [
+          "Punctuality",
+          "Assignment",
+          "Self Control",
+          "Leadership Skill",
+          "Obedience",
+          "Honesty",
+          "Neatness",
+          "General Sports",
+          "Sociability",
+          "Class Participation",
+        ],
+      },
+    ],
+    keyTitle: "Key to grades and ratings",
+    key: [
+      "A   Distinction   70% and above",
+      "C   Credit   60% - 69%",
+      "P   Pass   50% - 59%",
+      "F   Fail   below 50%",
+      "5 Excellent   4 Very Good   3 Good",
+      "2 Fair   1 Poor",
+    ],
+    keyAt: "side",
+    single: true,
+  },
+  summary: {
+    title: "",
+    items: [
+      { field: "subjectsPassed", label: "Number of subjects passed" },
+      { field: "passFail", label: "Pass/Fail" },
+      { field: "average", label: "Average" },
+      { field: "attendance", label: "Attendance" },
+      { field: "position", label: "Position" },
+      { field: "blank", label: "General neatness" },
+      { field: "blank", label: "Language development", wide: true },
+      { field: "blank", label: "Outstanding fees", wide: true },
+      { field: "nextTermBegins", label: "Next term begins" },
+      { field: "blank", label: "Next term fees" },
+    ],
+  },
+  remarks: { teacherLabel: "Class teacher's comment", headLabel: "Head teacher's remarks", autoTeacher: false, autoHead: true, hideTeacher: true },
+  footer: { stampLabel: "School stamp", dateLabel: "Date", signatures: ["Signature"] },
+  grading: [
+    { grade: "A", min: 70, remark: "Distinction" },
+    { grade: "C", min: 60, remark: "Credit" },
+    { grade: "P", min: 50, remark: "Pass" },
+    { grade: "F", min: 0, remark: "Fail" },
+  ],
+};
+
+export const STARTER_DESIGNS: CardDesign[] = [DIOCESAN_PRIMARY, DIOCESAN_SECONDARY, HAVILAH_PRIMARY, HAVILAH_NURSERY, CLASSIC];
 
 // ── Matching classes ──────────────────────────────────────────────────────────
 
@@ -393,7 +679,35 @@ const strList = (v: unknown, maxItems: number, maxLen: number): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, maxItems).map((x) => x.slice(0, maxLen)) : [];
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-const FIELD_SET = new Set<string>(DETAIL_FIELDS.map((d) => d.field));
+const FIELD_SET = new Set<string>([
+  ...DETAIL_FIELDS.map((d) => d.field),
+  ...(["timesOpened", "timesPresent", "timesPunctual", "timesAbsent", "subjectsPassed", "passFail", "blank"] satisfies DetailField[]),
+]);
+const SEND_TARGETS = new Set(["CA1", "CA2", "EXAM"]);
+
+/** A titled list of facts, or undefined when the design has none */
+function readFields(raw: unknown): { title: string; items: LabelledField[] } | undefined {
+  const o = obj(raw);
+  const items = (Array.isArray(o.items) ? o.items : [])
+    .map(obj)
+    .filter((x) => FIELD_SET.has(String(x.field)))
+    .map((x) => ({ field: x.field as DetailField, label: str(x.label, 60), ...(x.wide === true ? { wide: true } : {}) }))
+    .slice(0, 20);
+  return items.length ? { title: str(o.title, 60), items } : undefined;
+}
+
+function readSheetColumns(raw: unknown): SheetColumn[] | undefined {
+  const cols = (Array.isArray(raw) ? raw : [])
+    .map(obj)
+    .map((x) => ({
+      key: str(x.key, 40),
+      label: str(x.label, 40),
+      ...(SEND_TARGETS.has(String(x.sendAs)) ? { sendAs: x.sendAs as SheetColumn["sendAs"] } : {}),
+    }))
+    .filter((x) => x.key && x.label)
+    .slice(0, 8);
+  return cols.length ? cols : undefined;
+}
 const KIND_SET = new Set<string>(COLUMN_KINDS.map((c) => c.kind));
 
 /**
@@ -444,7 +758,12 @@ export function readDesign(raw: unknown): CardDesign | null {
         .map((x) => ({ label: str(x.label, 30), sub: str(x.sub, 30) || undefined }))
         .slice(0, 8),
       columns: columns.length ? columns : CLASSIC.table.columns,
+      sheetColumns: readSheetColumns(table.sheetColumns),
+      subjects: Array.isArray(table.subjects) ? strList(table.subjects, 40, 60) : undefined,
+      totalRow: table.totalRow === true || undefined,
     },
+    attendance: readFields(d.attendance),
+    summary: readFields(d.summary),
     traits: {
       placement: traits.placement === "side" ? "side" : "below",
       scale: scale.length ? scale : [5, 4, 3, 2, 1],
@@ -455,14 +774,21 @@ export function readDesign(raw: unknown): CardDesign | null {
         .slice(0, 4),
       keyTitle: str(traits.keyTitle, 40),
       key: strList(traits.key, 8, 120),
+      keyAt: traits.keyAt === "wide" || traits.keyAt === "side" ? traits.keyAt : undefined,
+      single: traits.single === true || undefined,
     },
     remarks: {
       teacherLabel: str(remarks.teacherLabel, 60) || "Class teacher's comment",
       headLabel: str(remarks.headLabel, 60) || "Principal's comment",
       autoTeacher: remarks.autoTeacher !== false,
       autoHead: remarks.autoHead !== false,
+      hideTeacher: remarks.hideTeacher === true || undefined,
     },
-    footer: { stampLabel: str(footer.stampLabel, 40), dateLabel: str(footer.dateLabel, 40) },
+    footer: {
+      stampLabel: str(footer.stampLabel, 40),
+      dateLabel: str(footer.dateLabel, 40),
+      signatures: Array.isArray(footer.signatures) ? strList(footer.signatures, 3, 40) : undefined,
+    },
     grading,
   };
 }

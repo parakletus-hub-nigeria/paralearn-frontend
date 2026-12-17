@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { parseWorkbookRows } from "../engine/parseWorkbook";
 import { computeResults } from "../engine/computeResults";
 import { buildK12Workbook } from "../engine/k12Workbook";
+import type { CardDesign } from "../engine/cardDesign";
 import type { ClassResult } from "../engine/types";
 
 /**
@@ -12,7 +13,7 @@ import type { ClassResult } from "../engine/types";
 export type ResultsRequest =
   | { id: number; type: "process"; file: ArrayBuffer; fileName?: string }
   | { id: number; type: "processMany"; files: Array<{ file: ArrayBuffer; fileName?: string }> }
-  | { id: number; type: "k12Workbook"; classes: ClassResult[] }
+  | { id: number; type: "k12Workbook"; classes: ClassResult[]; designs?: CardDesign[] }
   | { id: number; type: "ping" };
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -55,7 +56,11 @@ ctx.onmessage = (event: MessageEvent<ResultsRequest>) => {
       return;
     }
     if (msg.type === "k12Workbook") {
-      const plan = buildK12Workbook(msg.classes);
+      const plan = buildK12Workbook(msg.classes, msg.designs);
+      if (!plan.sheets.length) {
+        ctx.postMessage({ id: msg.id, ok: true, value: { bytes: null, droppedColumns: plan.droppedColumns } });
+        return;
+      }
       const wb = XLSX.utils.book_new();
       for (const sheet of plan.sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet.rows), sheet.name);
       const bytes = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
