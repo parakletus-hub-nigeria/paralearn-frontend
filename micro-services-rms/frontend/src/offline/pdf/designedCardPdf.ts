@@ -1,6 +1,6 @@
 import type { PDFImage, PDFPage } from "pdf-lib";
 import type { ClassResult, StudentResult, SubjectResult } from "../engine/types";
-import { designBands, gradeIn, ratingFor, type CardDesign, type DesignColumn, type DetailField, type LabelledField } from "../engine/cardDesign";
+import { designBands, headingMax, gradeIn, ratingFor, type CardDesign, type DesignColumn, type DetailField, type LabelledField } from "../engine/cardDesign";
 import { SUBJECT_MAX, principalCommentFor, teacherCommentFor } from "../engine/grading";
 import type { GradeBand } from "../engine/grading";
 import { cardColours } from "./schoolColour";
@@ -255,6 +255,15 @@ export function drawDesignedCard(
   const numW = 34;
   // Tests and the exam come from the design's own sheet headings, so a column nobody filled still prints
   const sheetCols = design.table.sheetColumns ?? comps.map((comp) => ({ key: comp.key, label: comp.label }));
+  // The sheet's own "(20)" wins over the design's, so the heading matches how this class was marked
+  const sheetMax = (key: string): number | null =>
+    design.table.sheetColumns ? headingMax(comps.find((comp) => comp.key === key)?.label ?? "") : null;
+  const outOf = (key: string, sub?: string) => (sub && /^\d+$/.test(sub.trim()) ? String(sheetMax(key) ?? sub) : sub);
+  const testMaxes = sheetCols.filter((sc) => sc.key !== "EXAM").map((sc) => sheetMax(sc.key));
+  const testsOutOf = (sub?: string) =>
+    sub && /^\d+$/.test(sub.trim()) && testMaxes.length && testMaxes.every((m) => m !== null)
+      ? String(testMaxes.reduce<number>((a, m) => a + m!, 0))
+      : sub;
   // Wide enough to print headings like "Second Test" at full size
   const headW = (label: string) => Math.max(numW, Math.min(62, fonts.bold.widthOfTextAtSize(label, 7.5) + 8));
   const scoreCol = (key: string, label: string, sub?: string) =>
@@ -269,17 +278,17 @@ export function drawDesignedCard(
     switch (c.kind) {
       case "tests":
         sheetCols.forEach((sc, i) => {
-          if (sc.key !== "EXAM") scoreCol(sc.key, design.table.scoreLabels[i]?.label || sc.label, design.table.scoreLabels[i]?.sub);
+          if (sc.key !== "EXAM") scoreCol(sc.key, design.table.scoreLabels[i]?.label || sc.label, outOf(sc.key, design.table.scoreLabels[i]?.sub));
         });
         break;
       case "testsTotal":
-        cols.push({ w: headW(c.label), head: c.label, sub: c.sub, align: "center", value: (s) => {
+        cols.push({ w: headW(c.label), head: c.label, sub: testsOutOf(c.sub), align: "center", value: (s) => {
           const tests = Object.entries(s.scores).filter(([key]) => key !== "EXAM");
           return { text: tests.length ? whole(Math.round(tests.reduce((a, [, v]) => a + v, 0) * 100) / 100) : "" };
         } });
         break;
       case "exam":
-        scoreCol("EXAM", c.label || "Exam", c.sub);
+        scoreCol("EXAM", c.label || "Exam", outOf("EXAM", c.sub));
         break;
       case "maxMarks":
         cols.push({ w: 50, head: c.label, sub: c.sub, align: "center", value: () => ({ text: String(SUBJECT_MAX) }) });

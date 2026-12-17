@@ -1,4 +1,4 @@
-import { designForClass, type CardDesign } from "./cardDesign";
+import { designForClass, headingMax, type CardDesign, type SheetColumn } from "./cardDesign";
 import type { ClassResult } from "./types";
 
 /**
@@ -9,13 +9,44 @@ import type { ClassResult } from "./types";
  * on row 2, students from row 3. It records only 1st CA, 2nd CA and Exam, so any other score
  * column (e.g. a 3rd CA) is left out and reported back to the caller.
  */
-const K12_COMPONENTS: Array<{ key: string; label: string }> = [
-  { key: "CA1", label: "1st" },
-  { key: "CA2", label: "2nd" },
-  { key: "EXAM", label: "Exam" },
+const K12_COMPONENTS: Array<{ key: "CA1" | "CA2" | "EXAM"; label: string; max: number }> = [
+  { key: "CA1", label: "1st", max: 20 },
+  { key: "CA2", label: "2nd", max: 20 },
+  { key: "EXAM", label: "Exam", max: 60 },
 ];
 
 const letters = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+type Target = (typeof K12_COMPONENTS)[number]["key"];
+
+/**
+ * Where each of the design's columns goes, given what the sheet says they're out of. The design's
+ * own choice is used when it fits ParaLearn's 20 / 20 / 60, which cuts anything higher. A class
+ * marked differently (10, 20, 10, 20, 40) gets the arrangement that fits and moves the fewest
+ * columns, so every subject's total stays exact. Null when nothing fits.
+ */
+function fitTargets(cols: SheetColumn[], maxes: Map<string, number>): Map<string, Target> | null {
+  const sendable = cols.filter((c) => c.sendAs && maxes.has(c.key));
+  let best: { moved: number; map: Map<string, Target> } | null = null;
+  const place = (i: number, room: Record<Target, number>, moved: number, map: Map<string, Target>) => {
+    if (best && moved >= best.moved) return;
+    if (i === sendable.length) {
+      best = { moved, map: new Map(map) };
+      return;
+    }
+    const { key, sendAs } = sendable[i];
+    const max = maxes.get(key)!;
+    // The exam always stays in the exam column; the design's own choice is tried first
+    const options = key === "EXAM" ? [sendAs!] : [sendAs!, ...K12_COMPONENTS.map((k) => k.key).filter((k) => k !== sendAs)];
+    for (const t of options) {
+      if (room[t] < max) continue;
+      place(i + 1, { ...room, [t]: room[t] - max }, moved + (t === sendAs ? 0 : 1), map.set(key, t));
+      map.delete(key);
+    }
+  };
+  place(0, { CA1: 20, CA2: 20, EXAM: 60 }, 0, new Map());
+  return (best as { map: Map<string, Target> } | null)?.map ?? null;
+}
 
 /**
  * Which ParaLearn column each score goes to. Usually its own; a card design with its own headings
@@ -28,9 +59,22 @@ function targetFor(cls: ClassResult, designs: CardDesign[]): (key: string) => st
   const used = !!cols && cls.subjects.some((s) =>
     s.components.some((comp) => comp.key !== "EXAM" && cols.some((c) => c.key === comp.key && letters(c.label) === letters(comp.label)))
   );
+  // What the sheet says each column is out of, or the design's heading when the sheet doesn't say
+  const maxes = new Map<string, number>();
+  if (used) {
+    for (const c of cols!) {
+      const labels = cls.subjects.flatMap((s) => s.components.filter((comp) => comp.key === c.key).map((comp) => comp.label));
+      const max = Math.max(...labels.map((l) => headingMax(l) ?? 0)) || headingMax(c.label);
+      if (labels.length && max) maxes.set(c.key, max);
+    }
+  }
+  const fitted = used ? fitTargets(cols!, maxes) : null;
   return (key) => {
     const own = used ? cols!.find((c) => c.key === key) : undefined;
-    return own ? own.sendAs : K12_COMPONENTS.find((k) => k.key === key)?.key;
+    if (!own) return K12_COMPONENTS.find((k) => k.key === key)?.key;
+    // Nothing fits: leave the column out and say so, rather than let ParaLearn cut the marks
+    if (!own.sendAs || (maxes.has(key) && !fitted)) return undefined;
+    return fitted?.get(key) ?? own.sendAs;
   };
 }
 
