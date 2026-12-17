@@ -446,7 +446,13 @@ async function sendBatch(batchId: string): Promise<void> {
   await setSync(batchId, ownerKey, { status: "syncing", startedAt: new Date().toISOString() });
   try {
     const classes = await getClassResults(batchId, ownerKey);
-    const { bytes, droppedColumns } = await buildK12WorkbookFile(classes);
+    const { designs } = await getDesigns(session.subdomain);
+    const { bytes, droppedColumns } = await buildK12WorkbookFile(classes, designs);
+    if (!bytes) {
+      // Cards only (e.g. nursery's single mark): nothing ParaLearn can store, so nothing to retry
+      await setSync(batchId, ownerKey, { status: "synced", at: new Date().toISOString(), processed: 0, droppedColumns });
+      return;
+    }
 
     const fileName = batch.fileName.replace(/\.(xlsx|xls)$/i, "") + " (ParaLearn sync).xlsx";
     const upload = async (active: K12Session) => {

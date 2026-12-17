@@ -359,7 +359,7 @@ export default function BatchView({
     return all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0;
   }, [classes]);
   // Score columns that print on the cards but that ParaLearn doesn't keep (e.g. a 3rd CA)
-  const skipped = useMemo(() => (classes ? columnsParaLearnSkips(classes) : []), [classes]);
+  const skipped = useMemo(() => (classes ? columnsParaLearnSkips(classes, profile.cardDesigns) : []), [classes, profile.cardDesigns]);
 
   const start = useCallback(async () => {
     try {

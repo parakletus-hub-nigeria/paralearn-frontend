@@ -1,3 +1,4 @@
+import { designForClass, type CardDesign } from "./cardDesign";
 import type { ClassResult } from "./types";
 
 /**
@@ -14,16 +15,36 @@ const K12_COMPONENTS: Array<{ key: string; label: string }> = [
   { key: "EXAM", label: "Exam" },
 ];
 
+const letters = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+/**
+ * Which ParaLearn column each score goes to. Usually its own; a card design with its own headings
+ * says where its columns go (First Test + Second Test -> 1st CA), and those are added together.
+ * The design applies only when the sheet used its headings, so a plain 1st CA / 2nd CA sheet for
+ * the same class is still sent as it is.
+ */
+function targetFor(cls: ClassResult, designs: CardDesign[]): (key: string) => string | undefined {
+  const cols = designForClass(designs, cls.name)?.table.sheetColumns;
+  const used = !!cols && cls.subjects.some((s) =>
+    s.components.some((comp) => comp.key !== "EXAM" && cols.some((c) => c.key === comp.key && letters(c.label) === letters(comp.label)))
+  );
+  return (key) => {
+    const own = used ? cols!.find((c) => c.key === key) : undefined;
+    return own ? own.sendAs : K12_COMPONENTS.find((k) => k.key === key)?.key;
+  };
+}
+
 /**
  * The score columns in these results that print on the cards but that ParaLearn doesn't store,
  * by label and without repeats (e.g. ["3rd CA"]), so the app can say so before and after sending.
  */
-export function columnsParaLearnSkips(classes: ClassResult[]): string[] {
+export function columnsParaLearnSkips(classes: ClassResult[], designs: CardDesign[] = []): string[] {
   const labels = new Set<string>();
   for (const cls of classes) {
+    const target = targetFor(cls, designs);
     for (const s of cls.subjects) {
       for (const comp of s.components) {
-        if (!K12_COMPONENTS.some((k) => k.key === comp.key)) labels.add(comp.label);
+        if (!target(comp.key)) labels.add(comp.label);
       }
     }
   }
@@ -36,6 +57,7 @@ export interface K12Sheet {
 }
 
 export interface K12WorkbookPlan {
+  /** One per class; classes with nothing ParaLearn can store are left out */
   sheets: K12Sheet[];
   /** Score columns K12 can't store, as "Class: Subject (label)" */
   droppedColumns: string[];
@@ -50,20 +72,23 @@ const tabName = (name: string, used: Set<string>) => {
   return candidate;
 };
 
-export function buildK12Workbook(classes: ClassResult[]): K12WorkbookPlan {
+export function buildK12Workbook(classes: ClassResult[], designs: CardDesign[] = []): K12WorkbookPlan {
   const used = new Set<string>();
   const droppedColumns: string[] = [];
 
-  const sheets = classes.map((cls) => {
+  const sheets = classes.flatMap((cls): K12Sheet[] => {
+    const target = targetFor(cls, designs);
     const subjects = cls.subjects
-      .map((s) => ({ name: s.name, keys: K12_COMPONENTS.filter((k) => s.components.some((c) => c.key === k.key)) }))
+      .map((s) => ({ name: s.name, keys: K12_COMPONENTS.filter((k) => s.components.some((c) => target(c.key) === k.key)) }))
       .filter((s) => s.keys.length > 0);
 
     for (const s of cls.subjects) {
       for (const comp of s.components) {
-        if (!K12_COMPONENTS.some((k) => k.key === comp.key)) droppedColumns.push(`${cls.name}: ${s.name} (${comp.label})`);
+        if (!target(comp.key)) droppedColumns.push(`${cls.name}: ${s.name} (${comp.label})`);
       }
     }
+
+    if (cls.subjects.length && !subjects.length) return [];
 
     const subjectRow: (string | number)[] = [cls.name, ""];
     const labelRow: (string | number)[] = ["S/N", "Name"];
@@ -79,14 +104,15 @@ export function buildK12Workbook(classes: ClassResult[]): K12WorkbookPlan {
       for (const s of subjects) {
         const result = student.subjects.find((r) => r.subject === s.name);
         for (const k of s.keys) {
-          const v = result?.scores[k.key];
-          row.push(typeof v === "number" ? v : "");
+          const parts = Object.entries(result?.scores ?? {}).filter(([key, v]) => target(key) === k.key && typeof v === "number");
+          // Added in hundredths so 7.1 + 8.2 stays 15.3
+          row.push(parts.length ? Math.round(parts.reduce((sum, [, v]) => sum + v, 0) * 100) / 100 : "");
         }
       }
       return row;
     });
 
-    return { name: tabName(cls.name, used), rows: [subjectRow, labelRow, ...studentRows] };
+    return [{ name: tabName(cls.name, used), rows: [subjectRow, labelRow, ...studentRows] }];
   });
 
   return { sheets, droppedColumns };
