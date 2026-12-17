@@ -68,8 +68,13 @@ const GRADES = [
 /** The warnings a school will actually meet, in the words the app uses */
 const WARNINGS: Array<{ says: string; means: string; todo: string }> = [
   {
+    says: "… is more than the 20 it's out of, so it was counted as 20.",
+    means: "The heading gives the maximum, as in \"2nd CA (20)\", and the mark is above it. The card uses the maximum.",
+    todo: "Nothing, if the maximum is right for that student. If not, correct the sheet and open it again.",
+  },
+  {
     says: "… is more than the 20 it's out of. Check the score.",
-    means: "A mark is above the column's maximum, such as 25 for a 1st CA out of 20.",
+    means: "A mark is above the usual maximum, such as 25 for a 1st CA, but the heading doesn't give a maximum, so the mark was kept.",
     todo: "Ask the teacher for the right mark, then open the sheets again.",
   },
   {

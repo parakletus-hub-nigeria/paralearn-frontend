@@ -8,6 +8,7 @@ import type {
   TeacherRecord,
 } from "./types";
 import { SUBJECT_MAX } from "./grading";
+import { headingMax } from "./cardDesign";
 import { expandFlatSheet } from "./flatSheet";
 
 /**
@@ -78,6 +79,18 @@ function parseScore(raw: unknown): { value: number | null; invalid: boolean } {
   return Number.isFinite(n) ? { value: n, invalid: false } : { value: null, invalid: true };
 }
 
+/**
+ * The maximum a heading states ("Second Test (20)" -> 20), which marks above it are lowered to.
+ * Numbers under 5 are ignored: "Test (1)" and "Test (2)" number the tests rather than mark them.
+ */
+const statedMax = (label: string): number | null => {
+  const max = headingMax(label);
+  return max !== null && max >= 5 ? max : null;
+};
+
+const cappedMessage = (name: string, v: number, subject: string, label: string, max: number) =>
+  `${name}: ${v} in ${subject} ${label} is more than the ${max} it's out of, so it was counted as ${max}.`;
+
 function parseClassSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass | null {
   const rows = sheet.rows;
   const subjectRowIdx = !hasSubjectNames(rows[0]) && hasSubjectNames(rows[1]) ? 1 : 0;
@@ -106,7 +119,7 @@ function parseClassSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass | 
   }
 
   // Column index -> subject + component
-  const columns = new Map<number, { subject: string; key: string }>();
+  const columns = new Map<number, { subject: string; key: string; label: string; max: number | null }>();
   const subjects: SubjectColumns[] = [];
   let current: SubjectColumns | null = null;
   const width = Math.max(subjectRow.length, metricRow.length);
@@ -134,7 +147,7 @@ function parseClassSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass | 
       continue;
     }
     current.components.push({ key, label } satisfies ScoreComponent);
-    columns.set(c, { subject: current.name, key });
+    columns.set(c, { subject: current.name, key, label, max: statedMax(label) });
   }
 
   const scored = subjects.filter((s) => s.components.length > 0);
@@ -182,7 +195,7 @@ function parseClassSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass | 
     }
 
     const scores: ParsedStudent["scores"] = {};
-    for (const [c, { subject, key }] of columns) {
+    for (const [c, { subject, key, label, max }] of columns) {
       const { value, invalid } = parseScore(row[c]);
       if (invalid) {
         issues.push({ level: "warning", sheet: sheet.name, row: excelRow, message: `${name}: "${cellText(row[c])}" in ${subject} isn't a number; treated as blank.` });
@@ -193,6 +206,10 @@ function parseClassSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass | 
       if (v < 0) {
         issues.push({ level: "warning", sheet: sheet.name, row: excelRow, message: `${name}: negative score ${v} in ${subject}; treated as 0.` });
         v = 0;
+      }
+      if (max !== null && v > max) {
+        issues.push({ level: "warning", sheet: sheet.name, row: excelRow, message: cappedMessage(name, v, subject, label, max) });
+        v = max;
       }
       (scores[subject] ||= {})[key] = v;
     }
@@ -315,15 +332,17 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
   if (!scoreCols.length) return null;
 
   // What each column is out of: from the header ("1st CA (20)", "Exam /60", "out of 60"), or, for the
-  // app's own sheets with 1st CA, 2nd CA and Exam only, the template's 20 / 20 / 60
+  // app's own sheets with 1st CA, 2nd CA and Exam only, the template's 20 / 20 / 60. Marks are lowered
+  // only to a maximum the header states; over an assumed one they are kept and pointed out, because
+  // some schools split their marks differently under the same plain headings.
   const maxFor = new Map<string, number>();
   const defaults: Record<string, number> = { CA1: 20, CA2: 20, EXAM: 60 };
   // Only the template's standard set (1st CA, 2nd CA, Exam) implies 20/20/60; a 1st CA + Exam sheet is often 40/60
   const keys = scoreCols.map(({ key }) => key).sort().join(",");
   const useDefaults = keys === "CA1,CA2,EXAM";
   for (const { col, key } of scoreCols) {
-    const explicit = /(?:\(|\/|out of\s*)(\d{1,3})\)?\s*$/i.exec(header[col]);
-    if (explicit) maxFor.set(key, Number(explicit[1]));
+    const stated = statedMax(header[col]);
+    if (stated !== null) maxFor.set(key, stated);
     else if (useDefaults) maxFor.set(key, defaults[key]);
   }
 
@@ -356,7 +375,12 @@ function parseSubjectSheet(sheet: SheetRows, issues: SheetIssue[]): ParsedClass 
       const max = maxFor.get(key);
       if (max !== undefined && v > max) {
         const colLabel = components.find((comp) => comp.key === key)?.label || key;
-        issues.push({ level: "warning", sheet: label, row: excelRow, message: `${name}: ${v} in ${subjectName} ${colLabel} is more than the ${max} it's out of. Check the score.` });
+        if (statedMax(colLabel) !== null) {
+          issues.push({ level: "warning", sheet: label, row: excelRow, message: cappedMessage(name, v, subjectName, colLabel, max) });
+          v = max;
+        } else {
+          issues.push({ level: "warning", sheet: label, row: excelRow, message: `${name}: ${v} in ${subjectName} ${colLabel} is more than the ${max} it's out of. Check the score.` });
+        }
       }
       parts[key] = v;
     }

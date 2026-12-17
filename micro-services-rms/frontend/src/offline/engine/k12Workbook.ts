@@ -122,7 +122,11 @@ export function buildK12Workbook(classes: ClassResult[], designs: CardDesign[] =
 
   const sheets = classes.flatMap((cls): K12Sheet[] => {
     const target = targetFor(cls, designs);
-    const subjects = cls.subjects
+    // A subject no one has a score in isn't sent, or ParaLearn would add it to the class empty
+    const scored = cls.subjects.filter((s) =>
+      cls.students.some((st) => Object.values(st.subjects.find((r) => r.subject === s.name)?.scores ?? {}).some((v) => typeof v === "number"))
+    );
+    const subjects = (scored.length ? scored : cls.subjects)
       .map((s) => ({ name: s.name, keys: K12_COMPONENTS.filter((k) => s.components.some((c) => target(c.key) === k.key)) }))
       .filter((s) => s.keys.length > 0);
 
