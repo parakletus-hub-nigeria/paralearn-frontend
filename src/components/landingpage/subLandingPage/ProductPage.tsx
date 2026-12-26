@@ -1,325 +1,200 @@
 "use client";
 
-import { ScrollReveal } from "../ScrollReveal";
-import { LandingLayout } from "../LandingLayout";
-import {
-  FileSpreadsheet,
-  Wand2,
-  Shield,
-  ClipboardList,
-  WifiOff,
-  MessageSquare,
-  Lock,
-  Clock,
-  ArrowRight,
-  Upload,
-  Users,
-  CalendarCheck,
-  Sparkles
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import SiteLayout from "../home/SiteLayout";
+import ClaimSchool from "../home/ClaimSchool";
+import { biro, marker } from "../home/hands";
+import { AMINA, CLASS, STUDENTS, SUBJECTS, aminaPosition, averageOf, gradeOf, ordinal } from "../home/classData";
 
-const ProductPage = () => {
-  const commandCenterFeatures = [
-    {
-      icon: FileSpreadsheet,
-      title: "The Magic Broadsheet",
-      description: "Forget Excel formulas. As scores are uploaded by teachers, your Master Broadsheet populates in real-time. View class performance at a glance, identify struggling students instantly, and approve an entire class results with one click."
-    },
-    {
-      icon: Wand2,
-      title: "School Onboarding Wizard",
-      description: "Setting up a digital infrastructure should not take weeks. Our 4-step wizard helps you configure your Academic Year, Classes, Subjects, and unique Grading Systems in under 30 minutes."
-    },
-    {
-      icon: Shield,
-      title: "Audit-Ready Security",
-      description: "Every score change, every approval, and every login is logged. Protect your institution reputation with a system that ensures the grades on the report card match the grades in the exam hall."
-    },
-    {
-      icon: Upload,
-      title: "Bulk Onboarding",
-      description: "Upload your entire student and teacher lists from a spreadsheet. Records are validated, processed in the background, and you receive an email the moment accounts are ready."
-    },
-    {
-      icon: Users,
-      title: "Enrollment Management",
-      description: "Assign students to classes for each academic session and see exactly who belongs where. Class lists stay accurate from the first day of term to the last."
-    },
-    {
-      icon: CalendarCheck,
-      title: "Attendance Oversight",
-      description: "Teachers mark attendance from their devices; you see the daily record for any class instantly and can correct entries in bulk when the register needs a fix."
-    }
-  ];
+const amina = CLASS[AMINA];
+const TESTS = amina.scores[0][0] + amina.scores[0][1];
 
-  const teacherFeatures = [
-    {
-      icon: ClipboardList,
-      title: "CBT & Assessment",
-      description: "Set objective questions that grade themselves."
-    },
-    {
-      icon: WifiOff,
-      title: "Offline Capability",
-      description: "Input scores even when the internet is down; the app syncs automatically when you reconnect."
-    },
-    {
-      icon: MessageSquare,
-      title: "Focus on Feedback",
-      description: "Spend less time calculating averages and more time writing meaningful behavioral comments."
-    },
-    {
-      icon: Sparkles,
-      title: "AI Lesson Notes",
-      description: "Generate structured, NERDC curriculum-aligned lesson notes in seconds with SabiNote AI."
-    }
-  ];
+/** Four people touch a report card. The visitor plays each in turn. */
+function Relay() {
+  const [mark, setMark] = useState("");
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState("");
+  const list = useRef<HTMLOListElement>(null);
+  const actions = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const studentFeatures = [
+  const exam = Number(mark);
+  const saved = step > 0;
+  const total = TESTS + exam;
+  const place = aminaPosition(total);
+  const average = averageOf(amina.sum - amina.totals[0] + total);
+
+  const save = () => {
+    if (mark.trim() === "" || !Number.isInteger(exam) || exam < 0 || exam > 60) {
+      setError("Type a whole number from 0 to 60.");
+      return;
+    }
+    next(1);
+  };
+  const next = (to: number) => {
+    setError("");
+    setStep(to);
+    // Keep keyboard users on the next person's button
+    requestAnimationFrame(() => {
+      actions.current[to]?.focus({ preventScroll: true });
+      // On a phone the steps and the card are stacked; line them up on one screen
+      if (window.matchMedia("(max-width: 819px)").matches) list.current?.scrollIntoView({ block: "start" });
+    });
+  };
+
+  const people = [
     {
-      icon: Lock,
-      title: "Secure Exams",
-      description: "Take Computer-Based Tests (CBT) with anti-malpractice safeguards that flag tab-switching."
+      who: "Subject teacher", todo: "Mark the exam and type the score.", done: `Typed ${mark || 0}. The total worked itself out.`,
+      act: (
+        <form onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
+          <label htmlFor="pl-exam">Amina’s maths exam, out of 60</label>
+          <input id="pl-exam" inputMode="numeric" maxLength={2} autoComplete="off" value={mark} aria-invalid={!!error} aria-describedby="pl-exam-error"
+            onChange={(e) => { setMark(e.target.value.replace(/\D/g, "")); setError(""); }} />
+          <button type="submit" className="pl-button">Save the mark</button>
+          <small id="pl-exam-error" role="alert">{error}</small>
+        </form>
+      ),
     },
     {
-      icon: Clock,
-      title: "Instant Results",
-      description: "No more anxiety. Access approved report cards directly on the phone as soon as they are published."
-    }
+      who: "Class teacher", todo: "Look over the finished card and sign it.", done: "Checked and signed.",
+      act: <button type="button" ref={(el) => { actions.current[1] = el; }} className="pl-button" onClick={() => next(2)}>Sign the card</button>,
+    },
+    {
+      who: "Head teacher", todo: "Publish it. Until then, nobody at home can see it.", done: "Published. Wrong ones go back with a note.",
+      act: <button type="button" ref={(el) => { actions.current[2] = el; }} className="pl-button" onClick={() => next(3)}>Publish</button>,
+    },
+    {
+      who: "Parent", todo: step < 3 ? "Open the card on a phone." : `It’s here. Amina came ${ordinal(place)} of ${STUDENTS}, with ${total} in Mathematics.`, done: "",
+      act: <button type="button" ref={(el) => { actions.current[3] = el; }} className="pl-link" onClick={() => { setMark(""); setStep(0); }}>Pass another card round</button>,
+    },
   ];
 
   return (
-    <LandingLayout className="min-h-screen">
-      {/* Hero Section */}
-      <section className="w-full px-4 sm:px-6 md:px-8 lg:px-12 xl:px-24 py-16 md:py-24 lg:py-32 relative overflow-hidden">
-        <div className="absolute inset-0 opacity-20">
-          <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-200 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-indigo-200 rounded-full blur-3xl" />
-        </div>
+    <section className="pl-relay">
+      <div className="pl-relay-copy">
+        <h1>From the teacher’s pen to the parent’s phone.</h1>
+        <p className="pl-lead">Four people handle a report card. Be each of them.</p>
+        <ol ref={list}>
+          {people.map((p, i) => (
+            <li key={p.who} data-state={i < step ? "done" : i === step ? "now" : "later"} aria-current={i === step ? "step" : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength={1} d="M4.500 13 Q8 16 9.500 19.500 Q13 10 20 4.500" /></svg>
+              <h2>{p.who}</h2>
+              <p>{i < step ? p.done : p.todo}</p>
+              {i === step && <div className="pl-act">{p.act}</div>}
+            </li>
+          ))}
+        </ol>
+      </div>
 
-        <div className="max-w-7xl mx-auto relative z-10 pt-8 md:pt-12 lg:pt-16">
-          <ScrollReveal animation="reveal" delay="0s">
-            <div className="text-center mb-12 md:mb-16 lg:mb-20">
-              <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-3xl xl:text-4xl font-black text-slate-900 mb-4 md:mb-5 tracking-tight">
-                Goal
-              </h2>
-            </div>
-          </ScrollReveal>
-
-          <div className="max-w-4xl mx-auto space-y-12 md:space-y-16">
-            <ScrollReveal animation="reveal" delay="0.1s">
-              <div className="space-y-6">
-                <p className="text-base sm:text-lg md:text-xl text-slate-600 leading-relaxed font-medium">
-                  Clearly distinguish between the Admin Web Portal (Control) and the Mobile App (Action), highlighting the benefits of each.
-                </p>
-              </div>
-            </ScrollReveal>
-
-            <ScrollReveal animation="reveal" delay="0.2s">
-              <div className="space-y-6">
-                <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-3xl xl:text-4xl font-black text-slate-900 mb-4">
-                  One Ecosystem, two Specialized Experiences.
-                </h1>
-                <p className="text-base sm:text-lg md:text-xl text-slate-600 leading-relaxed font-medium">
-                  ParaLearn splits the workload intelligently. Administrators command from the web; teachers and students engage from their devices.
-                </p>
-              </div>
-            </ScrollReveal>
+      <div className="pl-card-wrap">
+        <div className="pl-card" data-step={step}>
+          <header><b>Your School’s Name</b><span>First term</span></header>
+          <div className="pl-card-top">
+            <div><b>{amina.name}</b><span>JSS 2A</span></div>
+            <div><b>{saved ? ordinal(place) : "–"}</b><span>of {STUDENTS}</span></div>
           </div>
+          <table>
+            <caption className="pl-sr">Amina Yusuf’s report card</caption>
+            <thead className="pl-sr"><tr><th>Subject</th><th>Total</th><th>Grade</th></tr></thead>
+            <tbody>
+              {SUBJECTS.map(([name], j) => {
+                const value = j ? amina.totals[j] : total;
+                const blank = !j && !saved;
+                return (
+                  <tr key={name} data-hot={j ? undefined : ""}>
+                    <th scope="row">{name}</th><td>{blank ? "" : value}</td><td>{blank ? "" : gradeOf(value)}</td>
+                  </tr>
+                );
+              })}
+              <tr className="pl-avg"><th scope="row">Average</th><td>{saved ? average : ""}</td><td /></tr>
+            </tbody>
+          </table>
+          <div className="pl-sign"><span className={biro.className}>{step > 1 ? "B. Okafor" : ""}</span><small>Class teacher</small></div>
+          <div className={`pl-stamp ${marker.className}`} aria-hidden="true">Published</div>
         </div>
-      </section>
-
-      {/* Command Center Section */}
-      <section className="w-full px-4 sm:px-6 md:px-8 lg:px-12 xl:px-24 py-16 md:py-24 lg:py-32 relative overflow-hidden">
-        <div className="absolute inset-0 opacity-20">
-          <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-200 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-indigo-200 rounded-full blur-3xl" />
-        </div>
-
-        <div className="max-w-7xl mx-auto relative z-10">
-          <ScrollReveal animation="reveal" delay="0.1s">
-            <div className="text-center mb-12 md:mb-16 lg:mb-20">
-              <p className="text-lg sm:text-xl md:text-2xl uppercase tracking-widest text-primary font-semibold mb-2 md:mb-3">
-                Part 1
-              </p>
-              <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-3xl xl:text-4xl font-black text-slate-900 mb-4 md:mb-5 tracking-tight">
-                The Command Center (For Admins)
-              </h2>
-            </div>
-          </ScrollReveal>
-
-          <div className="max-w-4xl mx-auto space-y-12 md:space-y-16 mb-12 md:mb-16">
-            <ScrollReveal animation="reveal" delay="0.2s">
-              <div className="space-y-6">
-                <p className="text-base sm:text-lg md:text-xl text-slate-600 leading-relaxed font-medium text-center">
-                  Accessed via the Web Portal
-                </p>
-              </div>
-            </ScrollReveal>
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-6 md:gap-8 lg:gap-12">
-            {commandCenterFeatures.map((feature, index) => {
-              const Icon = feature.icon;
-              return (
-                <ScrollReveal key={index} animation="reveal" delay={`${0.3 + index * 0.1}s`}>
-                  <div className="relative">
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-purple-500/10 to-indigo-600/10 rounded-3xl blur-xl transform rotate-3" />
-                    <div className="relative bg-white backdrop-blur-sm border border-slate-200 rounded-3xl p-6 md:p-8 shadow-lg hover:shadow-xl transition-all duration-300">
-                      <div className="w-12 h-12 md:w-14 md:h-14 mb-4 md:mb-6 rounded-full bg-gradient-to-br from-primary via-purple-600 to-indigo-600 flex items-center justify-center">
-                        <Icon className="w-6 h-6 md:w-7 md:h-7 text-white" />
-                      </div>
-                      <h3 className="text-xl md:text-2xl font-black text-slate-900 mb-3 md:mb-4">
-                        {feature.title}
-                      </h3>
-                      <p className="text-base md:text-lg text-slate-600 leading-relaxed font-medium">
-                        {feature.description}
-                      </p>
-                    </div>
-                  </div>
-                </ScrollReveal>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Classroom Companion Section */}
-      <section className="w-full px-4 sm:px-6 md:px-8 lg:px-12 xl:px-24 py-16 md:py-24 lg:py-32 relative overflow-hidden">
-        <div className="absolute inset-0 opacity-20">
-          <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-200 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-indigo-200 rounded-full blur-3xl" />
-        </div>
-
-        <div className="max-w-7xl mx-auto relative z-10">
-          <ScrollReveal animation="reveal" delay="0.1s">
-            <div className="text-center mb-12 md:mb-16 lg:mb-20">
-              <p className="text-lg sm:text-xl md:text-2xl uppercase tracking-widest text-primary font-semibold mb-2 md:mb-3">
-                Part 2
-              </p>
-              <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-3xl xl:text-4xl font-black text-slate-900 mb-4 md:mb-5 tracking-tight">
-                The Classroom Companion (For Teachers & Students)
-              </h2>
-            </div>
-          </ScrollReveal>
-
-          <div className="max-w-4xl mx-auto space-y-12 md:space-y-16 mb-12 md:mb-16">
-            <ScrollReveal animation="reveal" delay="0.2s">
-              <div className="space-y-6">
-                <p className="text-base sm:text-lg md:text-xl text-slate-600 leading-relaxed font-medium text-center">
-                  Accessed via the Mobile App
-                </p>
-              </div>
-            </ScrollReveal>
-          </div>
-
-          <div className="max-w-6xl mx-auto space-y-16 md:space-y-20">
-            {/* For Teachers Section */}
-            <ScrollReveal animation="reveal" delay="0.3s">
-              <div className="space-y-8 md:space-y-10">
-                <h3 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 text-center">
-                  For Teachers: Grading on the Go
-                </h3>
-                <div className="grid md:grid-cols-2 gap-6 md:gap-8 max-w-4xl mx-auto">
-                  {teacherFeatures.map((feature, index) => {
-                    const Icon = feature.icon;
-                    return (
-                      <ScrollReveal key={index} animation="reveal" delay={`${0.4 + index * 0.1}s`}>
-                        <div className="relative">
-                          <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-purple-500/10 to-indigo-600/10 rounded-3xl blur-xl transform rotate-3" />
-                          <div className="relative bg-white backdrop-blur-sm border border-slate-200 rounded-3xl p-6 md:p-8 shadow-lg hover:shadow-xl transition-all duration-300">
-                            <div className="w-12 h-12 md:w-14 md:h-14 mb-4 md:mb-6 rounded-full bg-gradient-to-br from-primary via-purple-600 to-indigo-600 flex items-center justify-center">
-                              <Icon className="w-6 h-6 md:w-7 md:h-7 text-white" />
-                            </div>
-                            <h4 className="text-lg md:text-xl font-black text-slate-900 mb-3">
-                              {feature.title}
-                            </h4>
-                            <p className="text-base text-slate-600 leading-relaxed font-medium">
-                              {feature.description}
-                            </p>
-                          </div>
-                        </div>
-                      </ScrollReveal>
-                    );
-                  })}
-                </div>
-              </div>
-            </ScrollReveal>
-
-            {/* For Students Section */}
-            <ScrollReveal animation="reveal" delay="0.6s">
-              <div className="space-y-8 md:space-y-10">
-                <h3 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 text-center">
-                  For Students: Integrity & Insight
-                </h3>
-                <div className="grid md:grid-cols-2 gap-6 md:gap-8 max-w-4xl mx-auto">
-                  {studentFeatures.map((feature, index) => {
-                    const Icon = feature.icon;
-                    return (
-                      <ScrollReveal key={index} animation="reveal" delay={`${0.7 + index * 0.1}s`}>
-                        <div className="relative">
-                          <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-purple-500/10 to-indigo-600/10 rounded-3xl blur-xl transform rotate-3" />
-                          <div className="relative bg-white backdrop-blur-sm border border-slate-200 rounded-3xl p-6 md:p-8 shadow-lg hover:shadow-xl transition-all duration-300">
-                            <div className="w-12 h-12 md:w-14 md:h-14 mb-4 md:mb-6 rounded-full bg-gradient-to-br from-primary via-purple-600 to-indigo-600 flex items-center justify-center">
-                              <Icon className="w-6 h-6 md:w-7 md:h-7 text-white" />
-                            </div>
-                            <h4 className="text-lg md:text-xl font-black text-slate-900 mb-3">
-                              {feature.title}
-                            </h4>
-                            <p className="text-base text-slate-600 leading-relaxed font-medium">
-                              {feature.description}
-                            </p>
-                          </div>
-                        </div>
-                      </ScrollReveal>
-                    );
-                  })}
-                </div>
-              </div>
-            </ScrollReveal>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <section className="w-full px-4 sm:px-6 md:px-8 lg:px-12 xl:px-24 py-20 md:py-32 lg:py-40 relative overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] h-[400px] sm:w-[500px] sm:h-[500px] bg-gradient-to-r from-primary/5 via-purple-500/5 to-indigo-500/5 blur-3xl rounded-full pointer-events-none" />
-
-        <div className="max-w-5xl mx-auto relative z-10 text-center">
-          <ScrollReveal animation="reveal" delay="0s">
-            <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-3xl xl:text-4xl font-black leading-[1.1] tracking-tight text-slate-900 mb-8 md:mb-12">
-              See how ParaLearn fits your school.
-            </h2>
-
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 md:gap-6">
-              <Link href="/auth/signup">
-                <Button
-                  size="lg"
-                  className="h-12 sm:h-14 md:h-14 px-6 sm:px-8 md:px-10 rounded-2xl text-sm sm:text-base md:text-base font-black shadow-2xl shadow-primary/50 transition-all duration-300 bg-gradient-to-r from-primary via-purple-600 to-indigo-600 relative overflow-hidden group w-full sm:w-auto touch-manipulation active:scale-95"
-                >
-                  <span className="relative z-10 flex items-center justify-center gap-2">
-                    Register for a Demo Account
-                    <ArrowRight className="w-5 h-5 group-hover:translate-x-1 group-active:translate-x-1 transition-transform duration-300" />
-                  </span>
-                </Button>
-              </Link>
-              <Link href="/">
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="h-12 sm:h-14 md:h-14 px-5 sm:px-6 md:px-8 text-sm sm:text-base md:text-base font-bold border border-slate-200 transition-all duration-300 w-full sm:w-auto"
-                >
-                  Return to Home
-                </Button>
-              </Link>
-            </div>
-          </ScrollReveal>
-        </div>
-      </section>
-    </LandingLayout>
+      </div>
+    </section>
   );
-};
+}
 
-export default ProductPage;
+const TERM: [when: string, what: string, how: string][] = [
+  ["Before term", "Set up the school", "Five short steps: the school year, classes, subjects, grades and your report card design. Then upload staff and students from a spreadsheet."],
+  ["Every morning", "Take the register", "Present, absent or late. One tap marks the whole class, and the office sees it straight away."],
+  ["Any week", "Prepare lessons", "SabiNote drafts a lesson note that follows the NERDC curriculum. Print it or save it as a PDF."],
+  ["Test weeks", "Run the tests", "Tests on a computer mark themselves. Tests on paper are typed in once, by whoever marked them."],
+  ["Exam weeks", "Keep exams honest", "Students who keep leaving the exam screen are flagged, and their paper closes."],
+  ["Last week", "Send the results home", "The broadsheet adds itself up. Class teachers sign, the head publishes, and the card goes to parents."],
+];
+
+const ROLES: [job: string, office: boolean, teacher: boolean, student: boolean][] = [
+  ["Enter marks", true, true, false],
+  ["Take the register", true, true, false],
+  ["Write comments", true, true, false],
+  ["Set computer tests", true, true, false],
+  ["Sit computer tests", false, false, true],
+  ["Sign report cards", false, true, false],
+  ["Publish report cards", true, false, false],
+  ["Open a published card", true, true, true],
+];
+
+const Tick = ({ on, who }: { on: boolean; who: string }) => (
+  <td data-who={who}>
+    {on ? <svg viewBox="0 0 24 24" role="img" aria-label="Yes"><path pathLength={1} d="M4.500 13 Q8 16 9.500 19.500 Q13 10 20 4.500" /></svg> : <span className="pl-sr">No</span>}
+  </td>
+);
+
+export default function ProductPage() {
+  const page = useRef<HTMLDivElement>(null);
+
+  // Tick each week and each row off as it is read
+  useEffect(() => {
+    const rows = page.current!.querySelectorAll("[data-tick]");
+    const seen = new IntersectionObserver(
+      (entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.setAttribute("data-ticked", ""); seen.unobserve(e.target); } }),
+      { rootMargin: "0px 0px -22% 0px" },
+    );
+    rows.forEach((r) => seen.observe(r));
+    return () => seen.disconnect();
+  }, []);
+
+  return (
+    <SiteLayout>
+      <div ref={page}>
+        <Relay />
+
+        <section className="pl-term">
+          <h2>One term, ticked off.</h2>
+          <ol>
+            {TERM.map(([when, what, how]) => (
+              <li key={when} data-tick="">
+                <span>{when}</span>
+                <h3>{what}<svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength={1} d="M4.500 13 Q8 16 9.500 19.500 Q13 10 20 4.500" /></svg></h3>
+                <p>{how}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="pl-roles">
+          <div>
+            <h2>Everyone gets their own desk.</h2>
+            <p>It all runs in a web browser, on a laptop, a tablet or a phone. The results app also works without internet and sends everything when the network comes back.</p>
+            <p>Running a university? There is a separate version for faculties and departments. <Link href="/contact">Ask us about it</Link>.</p>
+          </div>
+          <table>
+            <thead><tr><th scope="col"><span className="pl-sr">Job</span></th><th scope="col">Office</th><th scope="col">Teachers</th><th scope="col">Students</th></tr></thead>
+            <tbody>
+              {ROLES.map(([job, office, teacher, student]) => (
+                <tr key={job} data-tick="">
+                  <th scope="row">{job}</th><Tick on={office} who="Office" /><Tick on={teacher} who="Teachers" /><Tick on={student} who="Students" />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <ClaimSchool />
+      </div>
+    </SiteLayout>
+  );
+}

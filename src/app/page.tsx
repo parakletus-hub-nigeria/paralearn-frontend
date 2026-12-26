@@ -10,7 +10,7 @@ import { StructuredData } from "@/components/seo/StructuredData";
 
 /**
  * Which marketing surface renders at "/" depends entirely on which host the
- * request came in on (pln.ng vs sabinote.app vs a school tenant subdomain).
+ * request came in on (pln.ng vs sabinote.pln.ng vs a school tenant subdomain).
  * That decision used to happen client-side, after hydration, behind a loading
  * spinner — meaning a crawler that doesn't execute JavaScript (PerplexityBot,
  * GPTBot, and most non-Google AI crawlers) saw the spinner shell and nothing
