@@ -12,9 +12,19 @@ import "./home/pages.css";
 import "./home/services.css";
 import "./home/service-pages.css";
 import { biro } from "./home/hands";
-import { NOTE, TOPIC } from "./home/SabiNoteSection";
 import { SketchHero, ServiceFooter, ServiceNav, Steps } from "./home/ServiceFrame";
 import { TEACHER } from "./home/sketches";
+
+const TOPIC = "Simple interest";
+/** An example, shortened. The headings are the ones SabiNote puts in a note. */
+const NOTE: [heading: string, lines: string[]][] = [
+  ["Introduction", ["Musa borrows ₦5,000 and pays back ₦5,500. Ask the class what the extra ₦500 is for."]],
+  ["Learning objectives", ["Say what principal, rate and time mean.", "Work out simple interest from all three."]],
+  ["Teaching points", ["Interest = principal × rate × time ÷ 100"]],
+  ["Examples", ["₦20,000 at 5% a year for 3 years: 20,000 × 5 × 3 ÷ 100 = ₦3,000"]],
+  ["Student activities", ["In pairs, compare two loans and choose the cheaper one."]],
+  ["Exit ticket", ["Find the interest on ₦8,000 at 10% a year for 2 years."]],
+];
 
 const STEPS: [string, string][] = [
   ["You write one line.", "Pick the class, the subject, the week and how long the lesson is. Then type the topic."],

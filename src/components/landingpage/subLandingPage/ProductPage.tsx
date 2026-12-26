@@ -120,7 +120,7 @@ function Relay() {
 const TERM: [when: string, what: string, how: string][] = [
   ["Before term", "Set up the school", "Five short steps: the school year, classes, subjects, grades and your report card design. Then upload staff and students from a spreadsheet."],
   ["Every morning", "Take the register", "Present, absent or late. One tap marks the whole class, and the office sees it straight away."],
-  ["Any week", "Prepare lessons", "SabiNote drafts a lesson note that follows the NERDC curriculum. Print it or save it as a PDF."],
+  ["Any week", "Prepare lessons", "SabiNote drafts the lesson note for the week you are teaching, ready to read through and print. On sabinote.pln.ng you can edit it too, and download a PDF or Word file."],
   ["Test weeks", "Run the tests", "Tests on a computer mark themselves. Tests on paper are typed in once, by whoever marked them."],
   ["Exam weeks", "Keep exams honest", "Students who keep leaving the exam screen are flagged, and their paper closes."],
   ["Last week", "Send the results home", "The broadsheet adds itself up. Class teachers sign, the head publishes, and the card goes to parents."],
