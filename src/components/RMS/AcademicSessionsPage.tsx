@@ -32,23 +32,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { differenceInWeeks, isAfter, isBefore, isWithinInterval } from "date-fns";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const academicTourSteps = [
-  {
-    target: '.academic-create-session-btn',
-    content: "Click here to start a brand new academic year, including all three terms and their date ranges. This must be set up before teachers can create assessments.",
-    disableBeacon: true,
-  },
-  {
-    target: '.academic-current-progress',
-    content: "This visual timeline shows the current academic year's progress at a glance — which term is active, how far along you are, and when each term starts and ends.",
-  },
-  {
-    target: '.academic-sessions-tabs',
-    content: "Switch between 'Active' to manage your live sessions and 'Archive' to view historical records. Each term row has a 'Set Active' button to switch the running term.",
-  },
-];
 
 export const AcademicSessionsPage = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -248,7 +231,6 @@ export const AcademicSessionsPage = () => {
   return (
     <div className="w-full min-h-screen pb-12 bg-[#FDFDFF]">
       <div className="max-w-7xl mx-auto sm:px-6 lg:px-8 pt-2">
-        <ProductTour tourKey="admin_academic" steps={academicTourSteps} />
         <Header 
           schoolLogo={tenantInfo?.logoUrl} 
           schoolName={tenantInfo?.name || "ParaLearn School"}

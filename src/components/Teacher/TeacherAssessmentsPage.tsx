@@ -57,26 +57,6 @@ import {
 import { routespath } from "@/lib/routepath";
 import { toast } from "sonner";
 
-import { ProductTour } from "@/components/common/ProductTour";
-
-const teacherAssessmentsTourSteps = [
-  {
-    target: ".teacher-assessments-create-btn",
-    content:
-      "Create a new assessment here. You can set it as an online exam for students to take directly on the platform, or an offline assessment where you record scores manually.",
-    disableBeacon: true,
-  },
-  {
-    target: ".teacher-assessments-stats",
-    content:
-      "These status counts give you a live overview of all your assessments — how many are active (live now), not yet started, or have ended.",
-  },
-  {
-    target: ".teacher-assessments-filter-bar",
-    content:
-      "Use these filters to narrow down your assessment list by class, subject, or status. The search bar also lets you find a specific assessment by title.",
-  },
-];
 
 const statusConfig: Record<string, { background: string; color: string; icon: typeof CheckCircle; label: string }> = {
   started: { background: "var(--emerald-tint)", color: "var(--emerald-signal)", icon: PlayCircle, label: "Active" },
@@ -497,10 +477,6 @@ export function TeacherAssessmentsPage() {
   return (
     <div className="w-full">
       <TeacherHeader />
-      <ProductTour
-        tourKey="teacher_assessments"
-        steps={teacherAssessmentsTourSteps}
-      />
 
       <div className="space-y-6">
         {/* Header */}

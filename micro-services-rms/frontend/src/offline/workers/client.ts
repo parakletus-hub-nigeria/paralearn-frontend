@@ -1,5 +1,6 @@
 "use client";
 
+import type { CardDesign } from "../engine/cardDesign";
 import type { ClassResult, ComputedResults } from "../engine/types";
 import type { CardContext } from "../pdf/reportCardPdf";
 
@@ -81,8 +82,12 @@ export function processWorkbookFiles(files: Array<{ file: ArrayBuffer; fileName?
   );
 }
 
-export function buildK12WorkbookFile(classes: ClassResult[]): Promise<{ bytes: ArrayBuffer; droppedColumns: string[] }> {
-  return resultsClient.call({ type: "k12Workbook", classes });
+/** `bytes` is null when ParaLearn can't store any of these scores, so there is nothing to send */
+export function buildK12WorkbookFile(
+  classes: ClassResult[],
+  designs: CardDesign[] = []
+): Promise<{ bytes: ArrayBuffer | null; droppedColumns: string[] }> {
+  return resultsClient.call({ type: "k12Workbook", classes, designs });
 }
 
 export function drawCards(

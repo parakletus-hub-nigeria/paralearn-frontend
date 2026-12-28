@@ -4,9 +4,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, FileSpreadsheet, FolderArchive, Loader2, Share2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_SUBJECTS, SCORE_COLUMNS, buildCsvTemplate, cleanList, type ScoreColumnKey } from "../engine/csvTemplate";
-import { buildClassWorkbook, buildSchoolPackZip, buildSingleSubjectWorkbook, buildSubjectWorkbook } from "../engine/subjectSheets";
-import { clearRoster, getRoster, saveRoster, type CachedRoster } from "../storage/db";
-import { fetchStudentRoster, K12Error, normalizeClassKey } from "../storage/k12";
+import { designForClass, type CardDesign } from "../engine/cardDesign";
+import { buildClassWorkbook, buildSchoolPackZip, buildSingleSubjectWorkbook, buildSubjectWorkbook, classOffers, scoreLabelsFor } from "../engine/subjectSheets";
+import { clearRoster, getDesigns, getRoster, saveRoster, type CachedRoster } from "../storage/db";
+import { fetchStudentRoster, K12Error, normalizeClassKey, pullCardDesigns } from "../storage/k12";
 import { canShareFiles, downloadBlob, plural, safeFileName, shareFile, timeAgo, useOnline } from "./util";
 import "./rms-forms.css";
 
@@ -61,7 +62,7 @@ export default function TemplatePage({
   const [pickedClass, setPickedClass] = useState<string | null>(null);
   const [pickedSubject, setPickedSubject] = useState<string | null>(null);
   const [subjectQuery, setSubjectQuery] = useState("");
-  const roster = cachedRoster?.classes ?? null;
+  const [designs, setDesigns] = useState<CardDesign[]>([]);
   const settingsKey = `${STORAGE_KEY}:${ownerKey}`;
 
   useEffect(() => {
@@ -91,6 +92,22 @@ export default function TemplatePage({
     };
   }, [ownerKey]);
 
+  // Card designs: a class whose card has its own score columns gets a sheet with those headings
+  useEffect(() => {
+    let active = true;
+    const use = (d: { designs: CardDesign[] } | null) => {
+      if (active && d) setDesigns(d.designs);
+    };
+    getDesigns(subdomain)
+      .then(use)
+      .then(() => pullCardDesigns(subdomain))
+      .then(use)
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [subdomain]);
+
   const update = (patch: Partial<Settings>) =>
     setS((prev) => {
       const next = { ...prev, ...patch };
@@ -106,8 +123,30 @@ export default function TemplatePage({
     update({ scoreColumns: SCORE_COLUMNS.map((c) => c.key).filter((k) => (k === key ? on : s.scoreColumns.includes(k))) });
 
   const classes = useMemo(() => cleanList(s.classes), [s.classes]);
-  const subjects = useMemo(() => cleanList(s.subjects), [s.subjects]);
-  const labels = SCORE_COLUMNS.filter((c) => s.scoreColumns.includes(c.key)).map((c) => c.label);
+  // Classes ParaLearn lists no subjects for use the ones on their report card, if the design has them
+  const roster = useMemo(() => {
+    const loaded = cachedRoster?.classes ?? [];
+    const out = loaded.map((c) => ({ ...c }));
+    for (const name of classes) {
+      const own = designForClass(designs, name)?.table.subjects;
+      if (!own?.length) continue;
+      const entry = out.find((c) => normalizeClassKey(c.className) === normalizeClassKey(name));
+      if (!entry) out.push({ className: name, students: [], subjects: cleanList(own.join("\n")) });
+      else if (!entry.subjects?.length) entry.subjects = cleanList(own.join("\n"));
+    }
+    return out.length ? out : null;
+  }, [cachedRoster, classes, designs]);
+  const subjects = useMemo(() => {
+    const typed = cleanList(s.subjects);
+    const fromCards = classes.flatMap((name) => {
+      const loaded = cachedRoster?.classes.find((c) => normalizeClassKey(c.className) === normalizeClassKey(name));
+      return loaded?.subjects?.length ? [] : designForClass(designs, name)?.table.subjects ?? [];
+    });
+    // The built-in starter list gives way when every class has its subjects from its card
+    const covered = classes.length > 0 && classes.every((name) => designForClass(designs, name)?.table.subjects?.length);
+    const base = covered && fromCards.length && typed.join("|") === DEFAULT_SUBJECTS.join("|") ? [] : typed;
+    return cleanList([...base, ...fromCards].join("\n"));
+  }, [s.subjects, classes, designs, cachedRoster]);
   const rowsOk = Number.isFinite(s.rowsPerClass) && s.rowsPerClass >= 1 && s.rowsPerClass <= 200;
   const rows = rowsOk ? Math.round(s.rowsPerClass) : 40;
   const subjectsAreDefault = cleanList(s.subjects).join("|") === DEFAULT_SUBJECTS.join("|");
@@ -117,12 +156,17 @@ export default function TemplatePage({
   );
 
   // Keep selections valid if classes or subjects change
+  // Only class and subject pairs the class offers in ParaLearn (every pair when that isn't known)
+  const offers = (cls: string, sub: string) => classOffers(cls, sub, roster || undefined);
   const activeClass = pickedClass && classes.includes(pickedClass) ? pickedClass : null;
-  const activeSubject = pickedSubject && subjects.includes(pickedSubject) ? pickedSubject : null;
-  const filteredSubjects = useMemo(() => {
+  const classSubjects = activeClass ? subjects.filter((sub) => offers(activeClass, sub)) : subjects;
+  const activeSubject = pickedSubject && classSubjects.includes(pickedSubject) ? pickedSubject : null;
+  const subjectClasses = activeSubject ? classes.filter((cls) => offers(cls, activeSubject)) : classes;
+  const packSubjects = subjects.filter((sub) => classes.some((cls) => offers(cls, sub)));
+  const filteredSubjects = (() => {
     const q = subjectQuery.trim().toLowerCase();
-    return q ? subjects.filter((sub) => sub.toLowerCase().includes(q)) : subjects;
-  }, [subjects, subjectQuery]);
+    return q ? classSubjects.filter((sub) => sub.toLowerCase().includes(q)) : classSubjects;
+  })();
 
   const removeClass = (name: string) => {
     if (pickedClass === name) setPickedClass(null);
@@ -193,7 +237,9 @@ export default function TemplatePage({
     scoreColumns: s.scoreColumns,
     rowsPerClass: rows,
     roster: roster || undefined,
+    designs,
   };
+  const hasTeacherTab = !!activeClass && !!designForClass(designs, activeClass)?.table.sheetColumns;
   const schoolSlug = safeFileName(schoolName || subdomain || "School");
 
   const buildSelectedFile = (): { blob: Blob; fileName: string; successMsg: string } | null => {
@@ -212,7 +258,9 @@ export default function TemplatePage({
       return {
         blob: new Blob([bytes as BlobPart], { type: XLSX_MIME }),
         fileName,
-        successMsg: `Downloaded ${fileName} (1 tab per subject).`,
+        successMsg: hasTeacherTab
+          ? `Downloaded ${fileName}. Scores go on the first tab, attendance and behaviour on Teacher Data.`
+          : `Downloaded ${fileName} (one sheet, subjects side by side).`,
       };
     }
     if (activeSubject) {
@@ -238,8 +286,8 @@ export default function TemplatePage({
       if (!built) return;
       downloadBlob(built.blob, built.fileName);
       toast.success(built.successMsg);
-    } catch {
-      toast.error("Couldn't create the Excel file. Please try again.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Couldn't create the Excel file. Please try again.");
     } finally {
       setBusy(null);
     }
@@ -275,8 +323,8 @@ export default function TemplatePage({
       const fileName = `${schoolSlug} score sheets (${label}).zip`;
       downloadBlob(new Blob([bytes as BlobPart], { type: ZIP_MIME }), fileName);
       toast.success(`Downloaded ${fileName}. Open the folder to send each teacher their Excel file.`);
-    } catch {
-      toast.error("Couldn't create the folder of Excel files. Please try again.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Couldn't create the folder of Excel files. Please try again.");
     } finally {
       setBusy(null);
     }
@@ -287,6 +335,7 @@ export default function TemplatePage({
       toast.error("Add at least one class and subject first.");
       return;
     }
+    // One flat table can only have one set of headings, so the CSV keeps the ticked columns
     const csv = buildCsvTemplate({
       classes,
       subjects,
@@ -301,7 +350,8 @@ export default function TemplatePage({
 
   const matchedRosterStudents = classes.reduce((count, cls) => count + (rosterByClass.get(normalizeClassKey(cls))?.length || 0), 0);
   const previewClass = activeClass || classes[0] || "JSS 1A";
-  const previewSubject = activeSubject || subjects[0] || "Mathematics";
+  const labels = scoreLabelsFor(previewClass, { scoreColumns: s.scoreColumns, designs });
+  const previewSubject = activeSubject || subjects.find((sub) => offers(previewClass, sub)) || subjects[0] || "Mathematics";
   const previewRoster = rosterByClass.get(normalizeClassKey(previewClass)) || [];
   const previewRows = (previewRoster.length ? previewRoster.slice(0, 5) : [null, null, null]).map((student, index) => ({
     number: index + 1,
@@ -332,7 +382,7 @@ export default function TemplatePage({
             title={!online ? "Connect to the internet to load students from ParaLearn." : undefined}
           >
             {busy === "roster" ? <Loader2 size={16} className="animate-spin" /> : <Users size={16} />}
-            {busy === "roster" ? "Loading students" : roster ? "Refresh students" : "Load students from ParaLearn"}
+            {busy === "roster" ? "Loading students" : cachedRoster ? "Refresh students" : "Load students from ParaLearn"}
           </button>
         </div>
       </div>
@@ -346,6 +396,13 @@ export default function TemplatePage({
             <button type="button" className="rms-link" onClick={clearImportedRoster}>
               Use blank rows instead
             </button>
+            {/* Loaded before rosters kept each class's subjects */}
+            {!cachedRoster.classes.some((c) => c.subjects?.length) && (
+              <>
+                {" "}
+                Tap <strong>Refresh students</strong> so each class only shows the subjects it offers.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -365,17 +422,20 @@ export default function TemplatePage({
                   <button type="button" className="rms-pill" aria-pressed={activeClass === null} onClick={() => setPickedClass(null)}>
                     {activeClass === null && <Check size={15} aria-hidden />}
                     All classes
-                    <small>{classes.length}</small>
+                    <small>{subjectClasses.length}</small>
                   </button>
                   {classes.map((cls) => {
                     const count = rosterByClass.get(normalizeClassKey(cls))?.length;
                     const selected = activeClass === cls;
+                    const offered = !activeSubject || offers(cls, activeSubject);
                     return (
                       <button
                         key={cls}
                         type="button"
                         className="rms-pill"
                         aria-pressed={selected}
+                        disabled={!offered}
+                        title={offered ? undefined : `${cls} doesn't offer ${activeSubject}`}
                         onClick={() => setPickedClass(selected ? null : cls)}
                       >
                         {selected && <Check size={15} aria-hidden />}
@@ -422,7 +482,7 @@ export default function TemplatePage({
                   <button type="button" className="rms-pill" aria-pressed={activeSubject === null} onClick={() => setPickedSubject(null)}>
                     {activeSubject === null && <Check size={15} aria-hidden />}
                     All subjects
-                    <small>{subjects.length}</small>
+                    <small>{classSubjects.length}</small>
                   </button>
                 )}
                 {filteredSubjects.map((sub) => {
@@ -486,9 +546,11 @@ export default function TemplatePage({
                   <>
                     <p>
                       <strong>
-                        {activeClass}: all {subjects.length} subjects
+                        {activeClass}: all {classSubjects.length} subjects
                       </strong>
-                      . One Excel file with a tab for each subject. No unzipping needed.
+                      {hasTeacherTab
+                        ? ". Two tabs: the scores with every subject side by side, then Teacher Data for attendance, behaviour and comments."
+                        : ". One Excel sheet with every subject side by side, no tabs. No unzipping needed."}
                     </p>
                     <div className="rms-tpl-action-btns">
                       {canShare && (
@@ -512,7 +574,7 @@ export default function TemplatePage({
                   <>
                     <p>
                       <strong>
-                        {activeSubject}: all {classes.length} classes
+                        {activeSubject}: all {subjectClasses.length} classes
                       </strong>
                       . One Excel file with a tab for each class. Send this single file to the {activeSubject} teacher.
                     </p>
@@ -548,7 +610,7 @@ export default function TemplatePage({
                         disabled={!canDownload || !!busy}
                       >
                         {busy === "zip-subject" ? <Loader2 size={16} className="animate-spin" /> : <FolderArchive size={16} />}
-                        1 file per subject ({subjects.length} files)
+                        1 file per subject ({packSubjects.length} files)
                       </button>
                       <button
                         type="button"
@@ -765,7 +827,7 @@ export default function TemplatePage({
             ) : (
               <button type="button" className="rms-button primary" onClick={() => downloadPack("by-subject")} disabled={!!busy}>
                 <FolderArchive size={16} />
-                All ({subjects.length} files)
+                All ({packSubjects.length} files)
               </button>
             )}
           </div>

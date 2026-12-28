@@ -50,26 +50,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import Link from "next/link";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const questionDraftingTourSteps = [
-  {
-    target: ".drafting-assessment-selector",
-    content:
-      "Start by selecting an assessment from this dropdown. The Editor will load any existing questions for that assessment, or start a fresh draft for a new one.",
-    disableBeacon: true,
-  },
-  {
-    target: ".drafting-question-stack",
-    content:
-      "This panel lists all questions in your current draft. Click any question to edit it in the center, or click 'New Question' to add a blank one.",
-  },
-  {
-    target: ".drafting-publish-btn",
-    content:
-      "Once your questions are ready, click 'Publish' to save them to the assessment and make them live for students. Use 'Save Draft' at the bottom to save without publishing.",
-  },
-];
 
 export function QuestionDraftingPage() {
   const dispatch = useDispatch<AppDispatch>();
@@ -434,7 +414,6 @@ export function QuestionDraftingPage() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden font-sans w-full fixed inset-0 z-50" style={{ background: "var(--surface-muted)", color: "var(--foreground)" }}>
-      <ProductTour tourKey="teacher_drafting" steps={questionDraftingTourSteps} />
 
       {/* Top Navigation */}
       <header className="flex h-16 items-center justify-between px-4 md:px-6 shrink-0 z-10" style={{ background: "white", borderBottom: "1px solid var(--border-fine)" }}>

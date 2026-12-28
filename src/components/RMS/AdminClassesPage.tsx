@@ -63,27 +63,7 @@ import {
   AlertTriangle,
   GraduationCap,
 } from "lucide-react";
-import { ProductTour } from "@/components/common/ProductTour";
 import { useSessionsAndTerms } from "@/hooks/useSessionsAndTerms";
-
-const classTourSteps = [
-  {
-    target: ".classes-add-btn",
-    content:
-      "Create a new class here by providing a name, level, and capacity. Classes are the core containers that group students and teachers together.",
-    disableBeacon: true,
-  },
-  {
-    target: ".classes-filter-bar",
-    content:
-      "Use these filters to quickly narrow down classes by session, term, or level—especially useful once your school grows large.",
-  },
-  {
-    target: ".classes-grid",
-    content:
-      "Each card here represents a class. Click on a card to view its enrolled students, assigned teachers, and detailed roster information.",
-  },
-];
 
 const DEFAULT_PRIMARY = "#641BC4";
 
@@ -540,7 +520,8 @@ export function AdminClassesPage() {
       source.data?.enrollments ||
       source.data?.students ||
       [];
-    const list = Array.isArray(enrollments) ? enrollments : [];
+    // Only current enrolments: a moved or promoted student keeps a closed one in their old class
+    const list = Array.isArray(enrollments) ? enrollments.filter((e: any) => !(e?.student || e?.classId) || !e.status || String(e.status).toLowerCase() === "active") : [];
 
     // Filter out users who are teachers or admins
     return list.filter((e: any) => {
@@ -625,7 +606,6 @@ export function AdminClassesPage() {
 
   return (
     <div className="w-full">
-      <ProductTour tourKey="admin_classes" steps={classTourSteps} />
       <Header
         schoolLogo={tenantInfo?.logoUrl}
         schoolName={tenantInfo?.name || "ParaLearn School"}

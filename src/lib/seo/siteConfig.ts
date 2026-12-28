@@ -36,8 +36,8 @@ export const SITES: Record<SiteKey, SiteEntry> = {
   sabinote: {
     key: "sabinote",
     name: "SabiNote",
-    baseUrl: process.env.NEXT_PUBLIC_SABINOTE_URL || "https://sabinote.app",
-    hosts: ["sabinote.app", "www.sabinote.app", "sabinote.com", "www.sabinote.com"],
+    baseUrl: process.env.NEXT_PUBLIC_SABINOTE_URL || "https://sabinote.pln.ng",
+    hosts: ["sabinote.pln.ng", "sabinote.app", "www.sabinote.app", "sabinote.com", "www.sabinote.com"],
     description:
       "SabiNote generates structured, NERDC curriculum-aligned lesson notes with AI, so teachers spend less time planning and more time teaching.",
     sameAs: [],

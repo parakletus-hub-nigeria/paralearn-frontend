@@ -18,7 +18,7 @@ import {
   type K12Session,
   type SchoolProfile,
 } from "../storage/db";
-import { K12Error, fetchSchoolBranding, signOut, syncBatch, syncPending } from "../storage/k12";
+import { K12Error, fetchSchoolBranding, pullCardDesigns, signOut, syncBatch, syncPending } from "../storage/k12";
 import { fetchLogo } from "./logo";
 import { setUpOffline, type OfflineReadiness } from "./serviceWorker";
 import { plural, timeAgo, useOnline, confirmLeave, setLeaveGuard } from "./util";
@@ -30,6 +30,7 @@ import BatchView from "./BatchView";
 import GuidePage from "./GuidePage";
 import SchoolProfileForm from "./SchoolProfileForm";
 import TemplatePage from "./TemplatePage";
+import { CardDesignsPage } from "./CardDesignsPage";
 import WorkspaceShell, { ConfirmDialog, isSchoolLeader, type Section } from "./WorkspaceShell";
 import { ApprovalSettingsPage, ClassResultsPage, MyWorkPage, SendMarksPage } from "./ResultsWork";
 import "./rms-work.css";
@@ -40,6 +41,7 @@ type View =
   | { kind: "home" }
   | { kind: "batch"; id: string; fresh: boolean }
   | { kind: "profile" }
+  | { kind: "designs" }
   | { kind: "template" }
   | { kind: "guide"; at?: string }
   | { kind: "signin"; mode: "signin" | "create" }
@@ -53,6 +55,7 @@ function readView(): View {
   const batch = /^#\/batch\/([\w-]+)(\?new)?$/.exec(h);
   if (batch) return { kind: "batch", id: batch[1], fresh: !!batch[2] };
   if (h === "#/profile") return { kind: "profile" };
+  if (h === "#/designs") return { kind: "designs" };
   if (h === "#/results") return { kind: "results" };
   if (h === "#/results/settings") return { kind: "results-settings" };
   const send = /^#\/results\/send\/([\w-]+)\/([\w-]+)$/.exec(h);
@@ -505,6 +508,14 @@ export default function OfflineResultsApp() {
       setProfile(resolved);
       setProfileSetup(!!s && !p.schoolName && isSchoolLeader(s.user.roles));
       setLoaded(true);
+      // The school's card designs, so every device prints the same card; the saved copy is used offline
+      if (s && navigator.onLine) {
+        pullCardDesigns(s.subdomain)
+          .then((d) => {
+            if (d && revision === sessionRevision.current) setProfile((cur) => (cur ? { ...cur, cardDesigns: d.designs } : cur));
+          })
+          .catch(() => undefined);
+      }
     });
     requestPersistentStorage();
     setUpOffline().then(setReadiness);
@@ -646,6 +657,8 @@ export default function OfflineResultsApp() {
       ? "results"
     : view.kind === "template"
       ? "template"
+    : view.kind === "designs"
+      ? "designs"
       : view.kind === "guide"
         ? "guide"
         : view.kind === "home"
@@ -689,6 +702,22 @@ export default function OfflineResultsApp() {
         )
       ) : view.kind === "guide" ? (
         <GuidePage key={view.at || "top"} startAt={view.at} signedIn onHome={() => go("#/")} />
+      ) : view.kind === "designs" && leader ? (
+        <main className="rms-page">
+          <div className="rms-page-heading">
+            <div>
+              <span className="rms-eyebrow">How your printed report cards look</span>
+              <h1>Card designs</h1>
+            </div>
+          </div>
+          <CardDesignsPage
+            key={session.subdomain}
+            subdomain={session.subdomain}
+            ownerKey={ownerKey!}
+            profile={profile}
+            onDesignsChange={(designs) => setProfile((cur) => (cur ? { ...cur, cardDesigns: designs } : cur))}
+          />
+        </main>
       ) : view.kind === "template" ? (
         <TemplatePage
           key={ownerKey!}

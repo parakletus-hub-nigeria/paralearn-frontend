@@ -25,23 +25,6 @@ import {
   ChevronRight,
   Layers,
 } from "lucide-react";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const teacherTourSteps = [
-  {
-    target: ".teacher-status-cards",
-    content: "Keep an eye on what needs your attention right now. This pipeline shows you exactly how many exams you've created and which ones still need grading.",
-    disableBeacon: true,
-  },
-  {
-    target: ".teacher-quick-actions",
-    content: "Your daily toolkit lives here. Jump straight into creating assessments, entering student scores, or writing report card remarks with a single click.",
-  },
-  {
-    target: ".teacher-recent-graded",
-    content: "Monitor your class's pulse. This section highlights recent grading progress so you know exactly where your students stand.",
-  },
-];
 
 const getStatusStyle = (status: string) => {
   if (status === "started") return { background: "var(--emerald-tint)", color: "var(--emerald-signal)", dot: "var(--emerald-signal)", label: "Active" };
@@ -123,7 +106,6 @@ export function TeacherDashboardPage() {
 
   return (
     <div className="w-full">
-      <ProductTour tourKey="teacher_dashboard" steps={teacherTourSteps} />
       <TeacherHeader />
 
       <div className="space-y-6">

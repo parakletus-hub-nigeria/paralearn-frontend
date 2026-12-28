@@ -539,6 +539,7 @@ export function BulkScoreImportPage() {
             students = classData.students;
           } else if (classData.enrollments && Array.isArray(classData.enrollments)) {
             students = classData.enrollments
+              .filter((e: any) => !(e?.student || e?.classId) || !e.status || String(e.status).toLowerCase() === "active")
               .map((e: any) => e.student || e)
               .filter((s: any) => s && (s.id || s.firstName));
           }

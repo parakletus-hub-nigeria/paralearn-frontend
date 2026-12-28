@@ -1,14 +1,15 @@
 import * as XLSX from "xlsx";
+import { designForClass, type CardDesign } from "./cardDesign";
 import { SCORE_COLUMNS, type ScoreColumnKey } from "./csvTemplate";
 
 /**
  * Generates simple, teacher-friendly Excel (.xlsx) score sheets:
  *   - 1 Class + 1 Subject  -> 1 single-tab .xlsx  (e.g. "JSS1 - English.xlsx")
- *   - 1 Class + All        -> 1 multi-tab .xlsx   (1 tab per subject)
+ *   - 1 Class + All        -> 1 single-sheet .xlsx (subjects side by side, see buildClassWorkbook)
  *   - All + 1 Subject      -> 1 multi-tab .xlsx   (1 tab per class)
  *   - All + All            -> 1 .zip containing either 1 .xlsx per class or 1 .xlsx per subject
  *
- * Every tab uses the same minimal layout so non-technical teachers only type scores:
+ * Single-subject tabs use the same minimal layout so non-technical teachers only type scores:
  *   Row 1: Class | <ClassName> | Subject | <SubjectName>
  *   Row 2: S/N   | Student Name | Admission No | 1st CA | 2nd CA | Exam
  *   Row 3+: 1    | Ada Obi      | STU-001      |        |        |
@@ -17,6 +18,8 @@ import { SCORE_COLUMNS, type ScoreColumnKey } from "./csvTemplate";
 export interface SheetRosterClass {
   className: string;
   students: Array<{ name: string; admissionNo: string | null }>;
+  /** Subjects the class offers in ParaLearn; missing or empty when unknown */
+  subjects?: string[];
 }
 
 export interface SubjectSheetOptions {
@@ -25,9 +28,35 @@ export interface SubjectSheetOptions {
   scoreColumns: ScoreColumnKey[];
   rowsPerClass: number;
   roster?: SheetRosterClass[];
+  /** The school's card designs. A class whose design names its own score columns gets those headings */
+  designs?: CardDesign[];
+}
+
+/** The score headings for a class: its card design's own, or the ones ticked on the template page */
+export function scoreLabelsFor(className: string, opts: Pick<SubjectSheetOptions, "scoreColumns" | "designs">): string[] {
+  return (
+    designForClass(opts.designs ?? [], className)?.table.sheetColumns?.map((c) => c.label) ??
+    SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label)
+  );
 }
 
 const classKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Whether a class offers a subject. Classes whose subjects ParaLearn didn't list (or typed-in classes) allow every subject. */
+export function classOffers(className: string, subject: string, roster: SheetRosterClass[] | undefined): boolean {
+  const offered = roster?.find((c) => classKey(c.className) === classKey(className))?.subjects;
+  return !offered?.length || offered.some((s) => classKey(s) === classKey(subject));
+}
+
+/** The subjects on the list that a class offers */
+export function subjectsForClass(className: string, opts: Pick<SubjectSheetOptions, "subjects" | "roster">): string[] {
+  return opts.subjects.filter((s) => classOffers(className, s, opts.roster));
+}
+
+/** The classes on the list that offer a subject */
+export function classesForSubject(subject: string, opts: Pick<SubjectSheetOptions, "classes" | "roster">): string[] {
+  return opts.classes.filter((c) => classOffers(c, subject, opts.roster));
+}
 
 /** Excel tab names: max 31 chars, none of : \ / ? * [ ] */
 function safeTabName(name: string, used: Set<string>): string {
@@ -90,9 +119,12 @@ function writeWorkbook(wb: XLSX.WorkBook): Uint8Array {
 export function buildSingleSubjectWorkbook(
   className: string,
   subjectName: string,
-  opts: Pick<SubjectSheetOptions, "scoreColumns" | "rowsPerClass" | "roster">
+  opts: Pick<SubjectSheetOptions, "scoreColumns" | "rowsPerClass" | "roster" | "designs">
 ): Uint8Array {
-  const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
+  if (!classOffers(className, subjectName, opts.roster)) {
+    throw new Error(`${className} doesn't offer ${subjectName}.`);
+  }
+  const labels = scoreLabelsFor(className, opts);
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
@@ -101,28 +133,101 @@ export function buildSingleSubjectWorkbook(
   return writeWorkbook(wb);
 }
 
-/** 1 Class + All Subjects -> 1 .xlsx with 1 tab per subject */
+/**
+ * The "Teacher Data" tab for a class whose card asks for more than scores: one row per student with
+ * age, sex, attendance, the class teacher's comment and a 1 to 5 rating for each trait on the card.
+ */
+function buildTeacherTab(
+  className: string,
+  design: CardDesign,
+  students: Array<{ name: string }> | undefined,
+  rowsPerClass: number
+): XLSX.WorkSheet {
+  const traits = [...new Set(design.traits.sections.flatMap((s) => s.traits).map((t) => t.trim()).filter(Boolean))];
+  const header = ["S/N", "Student Name", "Class", "Age", "Sex", "Times School Opened", "Times Present"];
+  if (design.attendance?.items.some((i) => i.field === "timesPunctual")) header.push("Times Punctual");
+  if (!design.remarks.hideTeacher) header.push("Class Teacher's Comment");
+  header.push(...traits);
+  const names = students?.length ? students.map((s) => s.name) : Array<string>(Math.max(1, rowsPerClass)).fill("");
+  const sheet = XLSX.utils.aoa_to_sheet([
+    header,
+    ...names.map((name, i) => [i + 1, name, className, ...Array(header.length - 3).fill("")]),
+  ]);
+  sheet["!cols"] = header.map((h) => ({ wch: h === "S/N" ? 6 : /name/i.test(h) ? 30 : /comment/i.test(h) ? 40 : Math.max(8, h.length + 2) }));
+  return sheet;
+}
+
+/**
+ * 1 Class + All Subjects -> 1 .xlsx with ONE sheet (no tabs), the broadsheet layout
+ * parseWorkbookRows reads, so the filled file goes straight back into Result Studio:
+ *   Row 1: <Class> |              | Admission No | Mathematics (merged)     | English (merged) ...
+ *   Row 2: S/N     | Student Name |  (merged up) | 1st CA | 2nd CA | Exam  | 1st CA | ...
+ * The parser reads "Admission No" in the subject row, with nothing under it, as a student detail.
+ *   Row 3+: 1      | Ada Obi      | STU-001      |        |        |       |        |
+ */
 export function buildClassWorkbook(className: string, opts: SubjectSheetOptions): Uint8Array {
-  const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
+  const labels = scoreLabelsFor(className, opts);
+  if (!labels.length) throw new Error("Pick at least one score column.");
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const students = rosterMap.get(classKey(className));
+  const subjects = subjectsForClass(className, opts);
+  if (!subjects.length) throw new Error(`${className} doesn't offer any of these subjects.`);
+
+  const first = 3; // subjects start after S/N, Student Name, Admission No
+  const subjectRow: string[] = [className, "", "Admission No"];
+  const headerRow: string[] = ["S/N", "Student Name", ""];
+  for (const subject of subjects) {
+    subjectRow.push(subject, ...Array(labels.length - 1).fill(""));
+    headerRow.push(...labels);
+  }
+  const blanks = Array(subjects.length * labels.length).fill("");
+  const rows: (string | number)[][] = [subjectRow, headerRow];
+  if (students?.length) students.forEach((st, i) => rows.push([i + 1, st.name, st.admissionNo || "", ...blanks]));
+  else for (let i = 1; i <= Math.max(1, opts.rowsPerClass); i++) rows.push([i, "", "", ...blanks]);
+
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  // Keep Admission No as text so leading zeros (0012) or codes (KC/001) aren't altered by Excel
+  for (let r = 2; r < rows.length; r++) {
+    const ref = XLSX.utils.encode_cell({ r, c: 2 });
+    sheet[ref] = { t: "s", v: sheet[ref]?.v != null ? String(sheet[ref].v) : "", z: "@" };
+  }
+  sheet["!merges"] = [
+    { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+    ...(labels.length > 1
+      ? subjects.map((_, i) => ({
+          s: { r: 0, c: first + i * labels.length },
+          e: { r: 0, c: first + (i + 1) * labels.length - 1 },
+        }))
+      : []),
+  ];
+  sheet["!cols"] = [
+    { wch: 6 },
+    { wch: 30 },
+    { wch: 14 },
+    ...subjects.flatMap((subject) => {
+      // Wide enough that the merged subject name fits over its columns
+      const each = Math.max(8, Math.ceil((subject.length + 2) / labels.length));
+      return labels.map((l) => ({ wch: Math.max(each, l.length + 2) }));
+    }),
+  ];
   const wb = XLSX.utils.book_new();
-  const used = new Set<string>();
-  for (const subject of opts.subjects) {
-    const sheet = buildTabSheet(className, subject, labels, students, opts.rowsPerClass);
-    XLSX.utils.book_append_sheet(wb, sheet, safeTabName(subject, used));
+  XLSX.utils.book_append_sheet(wb, sheet, safeTabName(className, new Set<string>()));
+  const design = designForClass(opts.designs ?? [], className);
+  if (design?.table.sheetColumns) {
+    XLSX.utils.book_append_sheet(wb, buildTeacherTab(className, design, students, opts.rowsPerClass), "Teacher Data");
   }
   return writeWorkbook(wb);
 }
 
 /** All Classes + 1 Subject -> 1 .xlsx with 1 tab per class */
 export function buildSubjectWorkbook(subjectName: string, opts: SubjectSheetOptions): Uint8Array {
-  const labels = SCORE_COLUMNS.filter((c) => opts.scoreColumns.includes(c.key)).map((c) => c.label);
   const rosterMap = new Map((opts.roster || []).map((c) => [classKey(c.className), c.students]));
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
-  for (const cls of opts.classes) {
-    const sheet = buildTabSheet(cls, subjectName, labels, rosterMap.get(classKey(cls)), opts.rowsPerClass);
+  const classes = classesForSubject(subjectName, opts);
+  if (!classes.length) throw new Error(`No class offers ${subjectName}.`);
+  for (const cls of classes) {
+    const sheet = buildTabSheet(cls, subjectName, scoreLabelsFor(cls, opts), rosterMap.get(classKey(cls)), opts.rowsPerClass);
     XLSX.utils.book_append_sheet(wb, sheet, safeTabName(cls, used));
   }
   return writeWorkbook(wb);
@@ -212,6 +317,7 @@ export function buildSchoolPackZip(mode: "by-class" | "by-subject", opts: Subjec
   const entries: Array<{ name: string; data: Uint8Array }> = [];
   if (mode === "by-class") {
     for (const cls of opts.classes) {
+      if (!subjectsForClass(cls, opts).length) continue;
       entries.push({
         name: `By Class/${safeEntryName(cls)} - All Subjects.xlsx`,
         data: buildClassWorkbook(cls, opts),
@@ -219,11 +325,13 @@ export function buildSchoolPackZip(mode: "by-class" | "by-subject", opts: Subjec
     }
   } else {
     for (const subject of opts.subjects) {
+      if (!classesForSubject(subject, opts).length) continue;
       entries.push({
         name: `By Subject/${safeEntryName(subject)} - All Classes.xlsx`,
         data: buildSubjectWorkbook(subject, opts),
       });
     }
   }
+  if (!entries.length) throw new Error("None of these classes offer any of these subjects.");
   return buildZip(entries);
 }

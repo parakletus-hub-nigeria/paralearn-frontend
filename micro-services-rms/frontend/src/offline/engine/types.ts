@@ -48,6 +48,11 @@ export interface TeacherRecord {
   comment: string | null;
   daysPresent: number | null;
   daysOpened: number | null;
+  /** Ratings left blank on the sheet. They count as 5 in `traits`; a school's own card leaves them unticked */
+  unrated?: string[];
+  age?: string | null;
+  sex?: string | null;
+  timesPunctual?: number | null;
 }
 
 export interface ParsedWorkbook {
@@ -92,6 +97,10 @@ export interface StudentResult {
   principalComment: string;
   daysPresent: number | null;
   daysOpened: number | null;
+  unrated?: string[];
+  age?: string | null;
+  sex?: string | null;
+  timesPunctual?: number | null;
 }
 
 export interface ClassResult {

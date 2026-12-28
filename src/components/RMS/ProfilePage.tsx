@@ -20,23 +20,6 @@ import { toast } from "sonner";
 import { User, Lock, Save, Calendar, Phone, MapPin, Mail } from "lucide-react";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
 import logo from "../../../public/mainLogo.svg";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const profileTourSteps = [
-  {
-    target: '.profile-tabs',
-    content: "Use the 'Profile Information' tab to update your personal details, and the 'Change Password' tab to update your account security credentials.",
-    disableBeacon: true,
-  },
-  {
-    target: '.profile-info-form',
-    content: "Update your name, phone number, date of birth, gender, and address here. Your email address cannot be changed as it's tied to your account login.",
-  },
-  {
-    target: '.profile-save-btn',
-    content: "After updating your information, click 'Save Changes' to apply them. Your new details will be visible across the platform immediately.",
-  },
-];
 
 export const ProfilePage = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -195,7 +178,6 @@ export const ProfilePage = () => {
 
   return (
     <div className="w-full min-h-screen pb-8">
-      <ProductTour tourKey="profile_page" steps={profileTourSteps} />
       <Header 
         schoolLogo={tenantInfo?.logoUrl}
         schoolName={tenantInfo?.name || "ParaLearn School"}

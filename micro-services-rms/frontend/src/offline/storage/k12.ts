@@ -1,6 +1,7 @@
 "use client";
 
-import { accountKey, getAccountBatch, getAccountBatches, getClassResults, getSession, setSession, db, type BatchRecord, type BookletRecord, type K12Session } from "./db";
+import { accountKey, getAccountBatch, getAccountBatches, getClassResults, getDesigns, getSession, saveDesigns, setSession, db, type BatchRecord, type BookletRecord, type K12Session, type StoredDesigns } from "./db";
+import { readDesign, type CardDesign } from "../engine/cardDesign";
 import { buildK12WorkbookFile } from "../workers/client";
 
 /**
@@ -25,6 +26,8 @@ export interface RosterStudent {
 export interface RosterClass {
   className: string;
   students: RosterStudent[];
+  /** Subjects the class offers in ParaLearn; missing or empty when unknown (then every subject is allowed) */
+  subjects?: string[];
 }
 
 export interface ImportedRoster {
@@ -186,6 +189,27 @@ function extractArray(body: unknown): unknown[] | null {
   return Array.isArray(list) ? list : null;
 }
 
+const subjectName = (sub: unknown) =>
+  isRecord(sub) && typeof sub.name === "string" ? sub.name.trim().replace(/\s+/g, " ") : "";
+
+/** The subjects a class offers (GET /subjects/lookup?classId=…); null when they couldn't be loaded */
+async function fetchClassSubjects(classId: string, session: K12Session): Promise<string[] | null> {
+  try {
+    const { body } = await getCoreJson(`/subjects/lookup?classId=${encodeURIComponent(classId)}`, session, "class subjects");
+    const list = extractArray(body);
+    if (!list) return null;
+    const names = new Map<string, string>();
+    for (const sub of list) {
+      const name = subjectName(sub);
+      if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    }
+    return [...names.values()];
+  } catch (err) {
+    if (err instanceof K12Error && err.needsSignIn) throw err;
+    return null;
+  }
+}
+
 async function fetchAuthed(path: string, session: K12Session): Promise<{ res: Response; session: K12Session }> {
   const run = async (s: K12Session) => {
     try {
@@ -227,6 +251,8 @@ async function getCoreJson(path: string, session: K12Session, label: string): Pr
 function parseStudentEntry(entry: unknown): (RosterStudent & { id?: string }) | null {
   if (!isRecord(entry)) return null;
   if (entry.isActive === false || entry.deletedAt != null) return null;
+  // A closed enrolment (the student moved class or was promoted) is not on this class's roster
+  if ((isRecord(entry.student) || isRecord(entry.user)) && typeof entry.status === "string" && entry.status.toLowerCase() !== "active") return null;
   const student = isRecord(entry.student) ? entry.student : isRecord(entry.user) ? entry.user : entry;
   if (student.isActive === false || student.deletedAt != null) return null;
   // Filter out non-student users if roles are attached and exclude student
@@ -341,33 +367,32 @@ export async function fetchStudentRoster(): Promise<ImportedRoster> {
   const subjectSet = new Map<string, string>();
   const classes = await Promise.all(
     validClasses.map(async (cls): Promise<RosterClass> => {
-      try {
-        const { body } = await getCoreJson(`/classes/${encodeURIComponent(cls.id)}`, session, `class details for ${cls.name}`);
-        const detail = unwrapData(body);
-        if (isRecord(detail)) {
-          if (Array.isArray(detail.subjects)) {
-            for (const sub of detail.subjects) {
-              const name = isRecord(sub) && typeof sub.name === "string" ? sub.name.trim().replace(/\s+/g, " ") : "";
-              if (name && !subjectSet.has(name.toLowerCase())) subjectSet.set(name.toLowerCase(), name);
-            }
-          }
-          const fromDetail = [
-            ...(Array.isArray(detail.enrollments) ? detail.enrollments : []),
-            ...(Array.isArray(detail.students) ? detail.students : []),
-          ];
-          const parsedFromDetail = dedupeAndSortStudents(fromDetail);
-          if (parsedFromDetail.length > 0) {
-            return { className: cls.name, students: parsedFromDetail };
-          }
-        }
-      } catch (err) {
-        if (err instanceof K12Error && err.needsSignIn) throw err;
-        // Fall through to /users?classId=... fallback
+      const [students, offered] = await Promise.all([loadStudents(cls), fetchClassSubjects(cls.id, session)]);
+      for (const name of offered ?? []) {
+        if (!subjectSet.has(name.toLowerCase())) subjectSet.set(name.toLowerCase(), name);
       }
-      const students = await fetchClassStudentsFallback(cls.id, cls.name, session);
-      return { className: cls.name, students };
+      return offered?.length ? { className: cls.name, students, subjects: offered } : { className: cls.name, students };
     })
   );
+
+  async function loadStudents(cls: { id: string; name: string }): Promise<RosterStudent[]> {
+    try {
+      const { body } = await getCoreJson(`/classes/${encodeURIComponent(cls.id)}`, session, `class details for ${cls.name}`);
+      const detail = unwrapData(body);
+      if (isRecord(detail)) {
+        const fromDetail = [
+          ...(Array.isArray(detail.enrollments) ? detail.enrollments : []),
+          ...(Array.isArray(detail.students) ? detail.students : []),
+        ];
+        const parsedFromDetail = dedupeAndSortStudents(fromDetail);
+        if (parsedFromDetail.length > 0) return parsedFromDetail;
+      }
+    } catch (err) {
+      if (err instanceof K12Error && err.needsSignIn) throw err;
+      // Fall through to /users?classId=... fallback
+    }
+    return fetchClassStudentsFallback(cls.id, cls.name, session);
+  }
 
   // 3. Best-effort school subjects lookup if class details didn't include subjects
   if (!subjectSet.size) {
@@ -375,7 +400,7 @@ export async function fetchStudentRoster(): Promise<ImportedRoster> {
       const { body } = await getCoreJson("/subjects", session, "subjects");
       const list = extractArray(body) ?? [];
       for (const sub of list) {
-        const name = isRecord(sub) && typeof sub.name === "string" ? sub.name.trim().replace(/\s+/g, " ") : "";
+        const name = subjectName(sub);
         if (name && !subjectSet.has(name.toLowerCase())) subjectSet.set(name.toLowerCase(), name);
       }
     } catch {
@@ -421,7 +446,13 @@ async function sendBatch(batchId: string): Promise<void> {
   await setSync(batchId, ownerKey, { status: "syncing", startedAt: new Date().toISOString() });
   try {
     const classes = await getClassResults(batchId, ownerKey);
-    const { bytes, droppedColumns } = await buildK12WorkbookFile(classes);
+    const { designs } = await getDesigns(session.subdomain);
+    const { bytes, droppedColumns } = await buildK12WorkbookFile(classes, designs);
+    if (!bytes) {
+      // Cards only (e.g. nursery's single mark): nothing ParaLearn can store, so nothing to retry
+      await setSync(batchId, ownerKey, { status: "synced", at: new Date().toISOString(), processed: 0, droppedColumns });
+      return;
+    }
 
     const fileName = batch.fileName.replace(/\.(xlsx|xls)$/i, "") + " (ParaLearn sync).xlsx";
     const upload = async (active: K12Session) => {
@@ -694,4 +725,45 @@ export async function k12Request<T>(path: string, init: { method?: string; json?
   if (!res.ok) throw new K12Error(await errorMessage(res, `ParaLearn could not do that (error ${res.status}).`), res.status);
   const body = await res.json().catch(() => null);
   return unwrapData(body) as T;
+}
+
+// ── Card designs (GET/PUT /school-settings/card-designs) ─────────────────────
+
+/**
+ * Brings the school's card designs from ParaLearn into this browser. Unsaved changes made here
+ * are kept rather than overwritten. Returns null when ParaLearn doesn't offer designs yet (404)
+ * or can't be reached, so the app carries on with the copy it has.
+ */
+export async function pullCardDesigns(subdomain: string): Promise<StoredDesigns | null> {
+  let data: { designs?: unknown[] } | null;
+  try {
+    data = await k12Request<{ designs?: unknown[] }>("/school-settings/card-designs");
+  } catch (err) {
+    if (err instanceof K12Error && (err.status === 404 || err.status === undefined || err.status === 403)) return null;
+    throw err;
+  }
+  const local = await getDesigns(subdomain);
+  if (local.dirty) return local;
+  const designs = (Array.isArray(data?.designs) ? data.designs : []).map(readDesign).filter((d): d is CardDesign => !!d);
+  const stored: StoredDesigns = { designs, dirty: false, syncedAt: new Date().toISOString() };
+  await saveDesigns(subdomain, stored);
+  return stored;
+}
+
+/**
+ * Saves the designs here first (so nothing is lost offline), then to ParaLearn, which gives each
+ * changed design its next version number. Admins only; the server refuses anyone else.
+ */
+export async function pushCardDesigns(subdomain: string, designs: CardDesign[]): Promise<{ stored: StoredDesigns; sent: boolean; error?: string }> {
+  const pending: StoredDesigns = { ...(await getDesigns(subdomain)), designs, dirty: true };
+  await saveDesigns(subdomain, pending);
+  try {
+    const data = await k12Request<{ designs?: unknown[] }>("/school-settings/card-designs", { method: "PUT", json: { designs } });
+    const saved = (Array.isArray(data?.designs) ? data.designs : []).map(readDesign).filter((d): d is CardDesign => !!d);
+    const stored: StoredDesigns = { designs: saved, dirty: false, syncedAt: new Date().toISOString() };
+    await saveDesigns(subdomain, stored);
+    return { stored, sent: true };
+  } catch (err) {
+    return { stored: pending, sent: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }

@@ -36,29 +36,9 @@ import {
   Trophy,
   Banknote,
 } from "lucide-react";
-import { ProductTour } from "@/components/common/ProductTour";
 import Link from "next/link";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
-
-const studentTourSteps = [
-  {
-    target: ".student-stats-grid",
-    content:
-      "Welcome to your command center! Here you can instantly see your overall progress and how many exams you have coming up next.",
-    disableBeacon: true,
-  },
-  {
-    target: ".student-assessments-grid",
-    content:
-      "This is your active assessment board. All your upcoming tests and past assignments are organized here by subject and timeline.",
-  },
-  {
-    target: ".student-enter-lobby-button",
-    content:
-      "Ready to take a test? Click 'Enter Lobby' to securely start or resume your assessment when the time is right.",
-  },
-];
 
 export default function StudentDashboardPage() {
   const dispatch = useDispatch<AppDispatch>();
@@ -212,7 +192,6 @@ export default function StudentDashboardPage() {
       </div>
 
       <div className="relative z-10 w-full">
-        <ProductTour tourKey="student_dashboard" steps={studentTourSteps} />
         <StudentHeader transparent={true} />
 
         <main className="w-full pb-20">

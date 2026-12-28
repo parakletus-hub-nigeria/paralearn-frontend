@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AuthHeader from "@/components/auth/authHeader";
 import ProgressBar from "@/components/auth/progressBar";
 import { PageOne, PageThree, PageTwo } from "@/components/auth/authPAges";
@@ -44,6 +44,14 @@ export default function SignupPage() {
       return updatedData;
     });
   }
+
+  // The homepage asks for the school's name and passes it along as ?school=
+  useEffect(() => {
+    const schoolName = new URLSearchParams(window.location.search).get("school")?.trim().slice(0, 60);
+    if (!schoolName) return;
+    const subdomain = schoolName.split(/\s+/).map((word) => word.charAt(0)).join("").toLowerCase().replace(/[^a-z0-9]/g, "");
+    setFormData((prev) => (prev.schoolName ? prev : { ...prev, schoolName, subdomain }));
+  }, []);
 
   return (
     <div className="min-h-screen flex flex-col items-center bg-gradient-to-b from-slate-50 via-white to-purple-50/30 pb-12">

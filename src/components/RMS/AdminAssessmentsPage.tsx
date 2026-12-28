@@ -53,29 +53,6 @@ import {
   X,
 } from "lucide-react";
 import { ManageCategoriesDialog } from "./ManageCategoriesDialog";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const assessmentTourSteps = [
-  {
-    target: ".assessments-info-banner",
-    title: "Assessments Overview",
-    content:
-      "Assessments are created by teachers — your role here is to monitor and oversee all school-wide exam activity across classes and subjects.",
-    disableBeacon: true,
-  },
-  {
-    target: ".assessments-manage-categories-btn",
-    title: "Manage Categories",
-    content:
-      "Click here to define your school's assessment categories (e.g., CA, Exam, Project). These categories are what teachers use when creating assessments.",
-  },
-  {
-    target: ".assessments-filter-bar",
-    title: "Monitor Academic Progress",
-    content:
-      "Use these filters to drill into assessments by class, status, or type to monitor teacher activity across the school.",
-  },
-];
 
 // Assessment icon based on subject
 const getAssessmentIcon = (subjectName: string) => {
@@ -363,7 +340,6 @@ export function AdminAssessmentsPage() {
 
   return (
     <div className="w-full">
-      <ProductTour tourKey="admin_assessments" steps={assessmentTourSteps} />
       <Header
         schoolLogo={tenantInfo?.logoUrl}
         schoolName={tenantInfo?.name || "ParaLearn School"}

@@ -33,7 +33,7 @@ const manrope = Manrope({
 
 /**
  * Metadata is host-aware because this one deployment serves two distinct
- * public products (ParaLearn on pln.ng, SabiNote on sabinote.app) plus every
+ * public products (ParaLearn on pln.ng, SabiNote on sabinote.pln.ng) plus every
  * school tenant's private portal. The default here is "safe": only a host
  * that's on the public marketing allowlist gets an indexable, product-correct
  * title/description; everything else (tenant subdomains, app.pln.ng) falls

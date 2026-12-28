@@ -22,12 +22,6 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, Download, Eye, EyeOff, Lo
 import { toast } from "sonner";
 import apiClient from "@/lib/api";
 import * as XLSX from "xlsx";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const tourSteps = [
-  { target: ".scores-choose", content: "Tap your class, then the subject, then the term.", disableBeacon: true },
-  { target: ".scores-tests", content: "Then tap the test or exam you want to enter marks for." },
-];
 
 type View = "choose" | "enter";
 type Saved = Map<string, Map<string, number>>; // assessmentId -> studentId -> mark
@@ -372,7 +366,6 @@ export function TeacherScoresPage() {
   return (
     <div className="w-full max-w-4xl">
       <TeacherHeader />
-      <ProductTour tourKey="teacher_scores_v2" steps={tourSteps} />
 
       {view === "choose" ? (
         <div className="space-y-6">

@@ -127,6 +127,10 @@ export function computeResults(parsed: ParsedWorkbook): ComputedResults {
         principalComment: principalCommentFor(average),
         daysPresent: teacher?.daysPresent ?? null,
         daysOpened: teacher?.daysOpened ?? null,
+        unrated: teacher?.unrated,
+        age: teacher?.age,
+        sex: teacher?.sex,
+        timesPunctual: teacher?.timesPunctual,
       };
     });
 

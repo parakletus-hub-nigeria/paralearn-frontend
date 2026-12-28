@@ -30,23 +30,6 @@ import {
   LayoutDashboard,
 } from "lucide-react";
 import { toast } from "sonner";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const teacherClassesTourSteps = [
-  {
-    target: '.teacher-classes-stats',
-    content: "These two cards show how many classes you're a homeroom teacher for and how many individual subjects you teach. Click on any class card to see its full roster.",
-    disableBeacon: true,
-  },
-  {
-    target: '.teacher-classes-tabs',
-    content: "Switch between 'My Classes' to see your assigned classes, and 'My Subjects' to see the specific subjects you teach — including which class each subject belongs to.",
-  },
-  {
-    target: '.teacher-classes-quick-actions',
-    content: "These quick-action buttons let you jump straight to attendance or score-recording for your selected class without navigating away from this page.",
-  },
-];
 
 type TabType = "classes" | "subjects";
 
@@ -180,7 +163,6 @@ export function TeacherClassesPage() {
   return (
     <div className="w-full min-h-screen pb-20">
       <TeacherHeader />
-      <ProductTour tourKey="teacher_classes" steps={teacherClassesTourSteps} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-8">
 

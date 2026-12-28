@@ -45,23 +45,6 @@ import {
   Link,
   Unlink,
 } from "lucide-react";
-import { ProductTour } from "@/components/common/ProductTour";
-
-const subjectTourSteps = [
-  {
-    target: '.subjects-create-btn',
-    content: "Create a new subject by defining its name, code, and class level. Subjects are linked directly to classes and assigned to specific teachers.",
-    disableBeacon: true,
-  },
-  {
-    target: '.subjects-filter-bar',
-    content: "Filter subjects by class or level to keep your curriculum organized, especially when managing a large number of subjects across different classes.",
-  },
-  {
-    target: '.subjects-table',
-    content: "This table lists all your subjects. Click the 'Assign' button on any row to link a teacher to that subject, which enables them to create assessments and enter scores.",
-  },
-];
 
 const DEFAULT_PRIMARY = "#641BC4";
 
@@ -392,7 +375,6 @@ export function AdminSubjectsPage() {
 
   return (
     <div className="w-full">
-      <ProductTour tourKey="admin_subjects" steps={subjectTourSteps} />
       <Header 
         schoolLogo={tenantInfo?.logoUrl} 
         schoolName={tenantInfo?.name || "ParaLearn School"}
