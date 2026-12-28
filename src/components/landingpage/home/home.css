@@ -20,9 +20,6 @@
   font-size: 18px;
   line-height: 1.5;
 }
-/* The violet line under the header shows progress instead */
-html:has(.pl-home), html:has(.pl-home) body { scrollbar-width: none; }
-html:has(.pl-home)::-webkit-scrollbar, html:has(.pl-home) body::-webkit-scrollbar { display: none; }
 .pl-home h1, .pl-home h2 { color: inherit; font-weight: 800; letter-spacing: -0.045em; text-wrap: balance; margin: 0; }
 .pl-home h2 { font-size: clamp(34px, 4.7vw, 76px); line-height: 1; }
 .pl-home p { margin: 0; text-wrap: pretty; }
@@ -122,9 +119,9 @@ html:has(.pl-home)::-webkit-scrollbar, html:has(.pl-home) body::-webkit-scrollba
 .pl-step p { margin-top: 24px; font-size: clamp(17px, 1.35vw, 21px); font-weight: 500; line-height: 1.5; max-width: 24em; }
 
 /* ── Claim ─────────────────────────────────────────────────────────────── */
-.pl-zoom { position: relative; height: 255svh; --z: 1; }
+.pl-zoom { position: relative; height: 255svh; }
 .pl-zoom-view { position: sticky; top: 0; height: 100svh; overflow: hidden; background: var(--paper); }
-.pl-world { position: absolute; inset: 0; transform: scale(var(--z)); }
+.pl-world { position: absolute; inset: 0; }
 /* Blank report cards: a violet head and ruled lines, the size of the screen */
 .pl-world > i {
   position: absolute; inset: 0; transform: translate(calc(var(--x) * 107%), calc(var(--y) * 111%)); border: 6px solid var(--rule);

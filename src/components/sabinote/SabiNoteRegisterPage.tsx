@@ -32,6 +32,8 @@ export default function SabiNoteRegisterPage() {
 
   return (
     <div className="min-h-screen bg-[#fbf8ff] font-body text-[#001453] selection:bg-[#dbe1ff] selection:text-[#00174b] flex flex-col items-center justify-center p-4 py-12">
+      {/* Only the icons these two pages use; it used to load, whole, on every page of the site */}
+      <link rel="stylesheet" precedence="default" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&icon_names=account_tree,check_circle&display=block" />
       <style dangerouslySetInnerHTML={{__html: `.material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }`}} />
       <div className="w-full max-w-md space-y-8">
         <div className="text-center space-y-3">

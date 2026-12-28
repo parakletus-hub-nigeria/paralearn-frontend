@@ -131,9 +131,26 @@ export default function MarksStory() {
     let introDone = false;
     let last = 0;
     let popUntil = 0;
+    let painted = false; // the canvas already shows the settled pile
+    let sharpness = 2;
+    let slow = 0;
+    let idle = 0;
     const hand = { x: -999, y: -999, tx: -999, ty: -999, force: 0, on: false };
 
+    // Set through the text node: replacing an element's children restyles the page
+    const setText = (el: HTMLElement, text: string) => {
+      const node = el.firstChild ?? el.appendChild(document.createTextNode(""));
+      if (node.nodeValue !== text) node.nodeValue = text;
+    };
     const target = () => Math.min(STAGE_SCREENS, Math.max(0, -rootEl.getBoundingClientRect().top / H));
+
+    // Later scenes need more sprites; make them while nothing else is happening
+    const whenIdle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 60));
+    const cancelIdle = window.cancelIdleCallback ?? window.clearTimeout;
+    const prepare = () => {
+      cancelIdle(idle);
+      idle = whenIdle(() => { if (alive && (raf || stage.prepare())) prepare(); });
+    };
 
     const measure = () => {
       const box = viewEl.getBoundingClientRect();
@@ -150,7 +167,9 @@ export default function MarksStory() {
         for (const r of rects) avoid.push({ x: r.left - box.left - 6, y: r.top - box.top + r.height * 0.06, w: r.width + 12, h: r.height * 0.9 });
       });
       heroEl.style.transform = old;
-      stage.layout(box.width, box.height, nav, avoid);
+      stage.layout(box.width, box.height, nav, avoid, sharpness);
+      painted = false;
+      prepare();
     };
 
     const frame = (now: number) => {
@@ -159,7 +178,8 @@ export default function MarksStory() {
       const dt = Math.min(64, now - (last || now));
       last = now;
 
-      let goal = target();
+      const box = rootEl.getBoundingClientRect();
+      let goal = Math.min(STAGE_SCREENS, Math.max(0, -box.top / H));
       if (still.matches) goal = SCENES.reduce((a, b) => (Math.abs(b - goal) < Math.abs(a - goal) ? b : a));
       const gap = goal - shown;
       const settled = still.matches || shown < 0 || Math.abs(gap) > 2.5 || Math.abs(gap) < 0.0006;
@@ -170,19 +190,16 @@ export default function MarksStory() {
       // The headline counts up as the marks land, in a box that never changes width
       if (intro < 1) {
         if (!countEl.style.width) countEl.style.width = `${countEl.offsetWidth}px`;
-        countEl.textContent = n(Math.round(MARKS * intro));
+        setText(countEl, n(Math.round(MARKS * intro)));
       } else if (!introDone) {
         introDone = true;
-        countEl.textContent = n(MARKS);
+        setText(countEl, n(MARKS));
         countEl.style.width = "";
       }
-      if (tallyEl) {
-        const line = tallyAt(shown);
-        if (tallyEl.textContent !== line) tallyEl.textContent = line;
-      }
+      if (tallyEl) setText(tallyEl, tallyAt(shown));
       // The header shows the story's count while the story is on screen
       if (navEl) {
-        if (shown > 0.9 && rootEl.getBoundingClientRect().bottom > H * 0.5) navEl.dataset.story = "";
+        if (shown > 0.9 && box.bottom > H * 0.5) navEl.dataset.story = "";
         else delete navEl.dataset.story;
       }
 
@@ -193,7 +210,20 @@ export default function MarksStory() {
       hand.force += (force - hand.force) * follow;
       if (hand.force < 0.004) hand.force = 0;
 
-      stage.draw(shown, intro, hand, now);
+      // Between scrolls only the marks being added up change
+      const resting = settled && introDone && hand.force === 0 && shown < 0.4;
+      if (resting && painted) stage.drawPops(shown, now);
+      else stage.draw(shown, intro, hand, now, !settled);
+      painted = resting;
+
+      // A device that cannot keep up gets a coarser canvas, swapped in at rest
+      if (!settled) slow = dt > 36 ? slow + 1 : Math.max(0, slow - 0.5);
+      else if (slow > 12 && Math.min(sharpness, window.devicePixelRatio) > 1.4) {
+        sharpness = 1.4;
+        slow = 0;
+        measure();
+        stage.draw(shown, intro, hand, now, false);
+      }
 
       const leave = Math.min(1, Math.max(0, (shown - 0.18) / 0.42));
       heroEl.style.opacity = String(1 - leave);
@@ -209,7 +239,7 @@ export default function MarksStory() {
       });
 
       const moving = Math.hypot(hand.tx - hand.x, hand.ty - hand.y) > 0.4 && hand.force > 0;
-      if (!settled || !introDone || moving || hand.force !== force || (now < popUntil && shown < 1.5)) wake();
+      if (!settled || !introDone || moving || hand.force !== force || (now < popUntil && shown < 0.4)) wake();
       else last = 0;
     };
     const wake = () => {
@@ -229,8 +259,8 @@ export default function MarksStory() {
       const { s, j } = (e as CustomEvent<SumDetail>).detail;
       const now = performance.now();
       stage.markAdded(s, j, now);
-      popUntil = now + 950;
-      wake();
+      popUntil = now + 650;
+      if (shown < 0.4) wake();
     };
     const onLeave = () => { hand.on = false; wake(); };
     // Tabbing back to the hero buttons should bring them back into view
@@ -267,6 +297,7 @@ export default function MarksStory() {
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
+      cancelIdle(idle);
       observer.disconnect();
       window.removeEventListener("scroll", wake);
       window.removeEventListener(SUM_EVENT, onSum);

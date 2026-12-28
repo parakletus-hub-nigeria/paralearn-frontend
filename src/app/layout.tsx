@@ -1,28 +1,28 @@
 
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import {Inter, Geist, Geist_Mono, Outfit, Manrope } from "next/font/google";
+import { Inter, Geist_Mono, Outfit, Manrope } from "next/font/google";
 import "./globals.css";
 import ClientComponent from "@/clientcomponet/ClientComponent";
 import { SITES, siteForHost } from "@/lib/seo/siteConfig";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
+// Only Manrope is on every page, so only Manrope is preloaded. The others are
+// fetched by the pages that use them.
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false,
 });
 
 const inter = Inter({
   subsets: ["latin"],
+  preload: false,
   variable: "--font-inter", // Give it a CSS variable name
 });
 
 const outfit = Outfit({
   subsets: ["latin"],
+  preload: false,
   variable: "--font-outfit",
 });
 
@@ -74,9 +74,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="bg-white">
-      <head>
-        <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
-      </head>
       <body
         className={`${inter.variable} ${outfit.variable} ${manrope.variable} ${geistMono.variable} antialiased`}
       >
