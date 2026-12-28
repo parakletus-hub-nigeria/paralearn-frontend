@@ -538,6 +538,23 @@ export interface ShareOutcome {
   needsSignIn?: boolean;
 }
 
+const botOn = new Set<string>();
+
+/**
+ * Whether the WhatsApp bot is switched on for the signed-in school. Anything other than a clear
+ * yes (an older backend, no connection, signed out) counts as no, and is asked again next time.
+ */
+export async function whatsAppBotEnabled(): Promise<boolean> {
+  const session = await getSession();
+  if (!session) return false;
+  if (botOn.has(session.subdomain)) return true;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  const status = await k12Request<{ enabled?: boolean } | null>("/result-documents/status").catch(() => null);
+  if (status?.enabled !== true) return false;
+  botOn.add(session.subdomain);
+  return true;
+}
+
 /** The /api/proxy route refuses bodies over about 4.5 MB */
 export const MAX_SHARE_BYTES = 4_000_000;
 const sharing = new Map<string, Promise<ShareOutcome>>();
@@ -567,6 +584,7 @@ async function uploadBooklets(batchId: string): Promise<ShareOutcome> {
   const booklets = (await db.booklets.where("batchId").equals(batchId).toArray())
     .filter((b) => !b.sharedAt && batch.generatedClasses.includes(b.index))
     .sort((a, b) => a.index - b.index);
+  if (!booklets.length || !(await whatsAppBotEnabled())) return outcome;
 
   // Records the result unless the class was redrawn while uploading
   const mark = (b: BookletRecord, patch: Pick<BookletRecord, "sharedAt" | "shareError">) =>

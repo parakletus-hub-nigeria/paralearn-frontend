@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { db, deleteBatch, getAccountBatch, getClassResults, type BatchRecord, type BookletRecord, type SchoolProfile } from "../storage/db";
-import { K12Error, shareBooklets, syncBatch } from "../storage/k12";
+import { K12Error, shareBooklets, syncBatch, whatsAppBotEnabled } from "../storage/k12";
 import { buildReportCardsPdf } from "../pdf/reportCardPdf";
 import type { ClassResult, SheetIssue, StudentResult } from "../engine/types";
 import { cancelGeneration, cardContext, clearBooklets, generateBatch, profileFingerprint, useGeneration } from "./generation";
@@ -180,8 +180,18 @@ function SyncStatus({ batch, onSignInNeeded }: { batch: BatchRecord; onSignInNee
 function ShareStatus({ batch, booklets, onSignInNeeded }: { batch: BatchRecord; booklets: BookletRecord[]; onSignInNeeded: () => void }) {
   const online = useOnline();
   const [sharing, setSharing] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void whatsAppBotEnabled().then((on) => {
+      if (current && on) setEnabled(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [online]);
   const ready = booklets.filter((b) => batch.generatedClasses.includes(b.index));
-  if (!ready.length) return null;
+  if (!enabled || !ready.length) return null;
   const shared = ready.filter((b) => b.sharedAt).length;
   const problem = ready.find((b) => !b.sharedAt && b.shareError);
   const synced = batch.sync.status === "synced";
