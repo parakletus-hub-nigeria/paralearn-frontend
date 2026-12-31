@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import LiveSums from "./LiveSums";
-import logo from "../../../../public/mainLogo.svg";
+import NoScrollbar from "./NoScrollbar";
+import logo from "./logo.svg"; // public/mainLogo.svg with its picture recompressed
 
 const PAGES = [["Product", "/product"], ["About", "/about"], ["Contact", "/contact"]] as const;
 
@@ -61,6 +62,7 @@ export default function HomeNav({ tally = false }: { tally?: boolean }) {
 
   return (
     <header ref={bar} className="pl-nav" data-pl-nav="" data-open={open ? "" : undefined}>
+      <NoScrollbar />
       <a className="pl-skip" href={tally ? "#term" : "#main"}>{tally ? "Skip the animation" : "Skip to content"}</a>
       <Link href="/" className="pl-logo" aria-label="ParaLearn home" onClick={() => setOpen(false)}>
         <span><Image src={logo} alt="" fill priority sizes="180px" /></span>

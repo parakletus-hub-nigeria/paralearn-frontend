@@ -20,9 +20,6 @@
   font-size: 18px;
   line-height: 1.5;
 }
-/* The violet line under the header shows progress instead */
-html:has(.pl-home), html:has(.pl-home) body { scrollbar-width: none; }
-html:has(.pl-home)::-webkit-scrollbar, html:has(.pl-home) body::-webkit-scrollbar { display: none; }
 .pl-home h1, .pl-home h2 { color: inherit; font-weight: 800; letter-spacing: -0.045em; text-wrap: balance; margin: 0; }
 .pl-home h2 { font-size: clamp(34px, 4.7vw, 76px); line-height: 1; }
 .pl-home p { margin: 0; text-wrap: pretty; }
@@ -122,9 +119,9 @@ html:has(.pl-home)::-webkit-scrollbar, html:has(.pl-home) body::-webkit-scrollba
 .pl-step p { margin-top: 24px; font-size: clamp(17px, 1.35vw, 21px); font-weight: 500; line-height: 1.5; max-width: 24em; }
 
 /* ── Claim ─────────────────────────────────────────────────────────────── */
-.pl-zoom { position: relative; height: 255svh; --z: 1; }
+.pl-zoom { position: relative; height: 255svh; }
 .pl-zoom-view { position: sticky; top: 0; height: 100svh; overflow: hidden; background: var(--paper); }
-.pl-world { position: absolute; inset: 0; transform: scale(var(--z)); }
+.pl-world { position: absolute; inset: 0; }
 /* Blank report cards: a violet head and ruled lines, the size of the screen */
 .pl-world > i {
   position: absolute; inset: 0; transform: translate(calc(var(--x) * 107%), calc(var(--y) * 111%)); border: 6px solid var(--rule);
@@ -147,8 +144,26 @@ html:has(.pl-home)::-webkit-scrollbar, html:has(.pl-home) body::-webkit-scrollba
 .pl-claim-foot { margin-top: 32px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px 48px; }
 .pl-claim-foot p { font-size: clamp(18px, 1.5vw, 23px); font-weight: 500; }
 .pl-claim .pl-button { background: var(--sheet); color: var(--violet); }
-.pl-claim :focus-visible, .pl-cbt :focus-visible, .pl-footer :focus-visible { outline-color: var(--sheet); }
+.pl-claim :focus-visible, .pl-claim :focus-visible, .pl-cbt :focus-visible, .pl-footer :focus-visible { outline-color: var(--sheet); }
 @media (hover: hover) { .pl-claim .pl-button:hover { background: var(--pale); } }
+
+/* ── The numbers, regrouped ───────────────────────────────────────────── */
+.nm { position: relative; height: calc(var(--screens) * 100svh); }
+.nm-anchor { position: absolute; top: calc(var(--at) * 100svh); }
+.nm-view { position: sticky; top: 0; height: 100svh; min-height: 480px; overflow: hidden; background: var(--paper); }
+.nm-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.nm-words { position: absolute; left: var(--edge); top: var(--nav); bottom: 0; margin: auto 0; height: fit-content; width: 35vw; }
+.nm-words + .nm-words { visibility: hidden; opacity: 0; }
+.nm-words h2 { font-size: clamp(38px, min(4.9vw, 9.6svh), 92px); line-height: 0.96; }
+.nm-words p { margin-top: 24px; max-width: 27em; font-size: clamp(17px, 1.4vw, 22px); font-weight: 500; line-height: 1.48; }
+.nm-words .nm-go { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; font-weight: 700; font-size: 18px; }
+.nm-claim input {
+  display: block; width: 100%; margin-top: 26px; border: 0; border-bottom: 4px solid var(--ink); border-radius: 0; background: none; color: var(--violet);
+  font: inherit; font-size: clamp(28px, 3.3vw, 56px); font-weight: 800; letter-spacing: -0.045em; line-height: 1.3; padding: 0; outline: none;
+}
+.nm-claim input::placeholder { color: #7a6b9c; opacity: 1; }
+.pl-home .nm-claim input:focus { outline: none; border-color: var(--violet); box-shadow: 0 4px 0 var(--violet); }
+.nm-claim small { display: block; margin-top: 26px; font-size: 16px; color: var(--soft); max-width: 30em; } .nm-claim small a { text-decoration: underline; font-weight: 700; }
 
 .pl-footer { background: var(--night); color: var(--pale); padding: 56px var(--edge) 32px; font-size: 16px; font-weight: 500; }
 .pl-footer address { font-style: normal; display: flex; flex-wrap: wrap; gap: 4px 40px; color: var(--sheet); font-size: clamp(18px, 1.5vw, 22px); font-weight: 700; }
@@ -172,6 +187,12 @@ html:has(.pl-home)::-webkit-scrollbar, html:has(.pl-home) body::-webkit-scrollba
   .pl-step, .pl-step[data-ink] { width: auto; right: var(--edge); top: calc(var(--nav) + 3svh); }
   .pl-step h2 { font-size: min(8vw, 4.4svh); }
   .pl-step p { margin-top: 10px; font-size: min(16px, 2.2svh); line-height: 1.4; max-width: 34em; }
+}
+@media (max-width: 819px), (max-aspect-ratio: 105/100) {
+  .nm-words { left: var(--edge); right: var(--edge); width: auto; top: auto; bottom: 26px; margin: 0; }
+  .nm-words h2 { font-size: min(9.4vw, 5.2svh); }
+  .nm-words p { margin-top: 10px; font-size: min(17px, 2.3svh); line-height: 1.42; } .nm-words .nm-go { margin-top: 14px; }
+  .nm-claim input { margin-top: 10px; font-size: 26px; } .nm-claim small { margin-top: 10px; font-size: 15px; line-height: 1.35; }
 }
 @media (min-width: 820px) and (max-width: 1240px) { .pl-work { visibility: hidden; } }
 

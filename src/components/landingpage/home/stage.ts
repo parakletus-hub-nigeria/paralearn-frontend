@@ -39,11 +39,14 @@ const settle = (p: number, a: number, b: number) => 1 - (1 - span(p, a, b)) ** 4
 
 export interface Box { x: number; y: number; w: number; h: number }
 
+export interface Pointer { x: number; y: number; force: number }
+
 interface Mark {
   s: number; j: number; k: number;
   value: number;
   hand: number; red: number;
   x: number; y: number; rot: number; size: number;
+  tilt: number;
   order: number; jitter: number;
   /** when the header added this mark up; 0 while it is still waiting */
   added: number;
@@ -62,6 +65,11 @@ interface Layout {
 
 const CARD_RATIO = 1.4;
 const HAND_PX = 44;
+/** Tilts the marks come in. Few enough that every tilted number is drawn once, up front. */
+const TILTS = [-0.3, -0.15, 0, 0.15, 0.3];
+const POP = 600; // ms a mark takes to turn violet
+const SOFT_ZOOM = 2.4; // past this, enlarging the picture of the pile would look blurred
+type Atlas = HTMLCanvasElement;
 
 export function createStage(canvas: HTMLCanvasElement, hands: string[], type: string) {
   const ctx = canvas.getContext("2d")!;
@@ -72,59 +80,120 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
   let L: Layout;
   let dpr = 1;
   let marks: Mark[] = [];
-  let handAtlas: HTMLCanvasElement;
-  let typeAtlas: HTMLCanvasElement;
-  let wallAtlas: HTMLCanvasElement | null = null;
+  let bigHands: Atlas[] = []; // one page per colour, straight, for zooming in
+  let tags: Atlas;
+  // one page per colour, every tilt, at the pile's own size
+  let smallHands: { c: Atlas; g: CanvasRenderingContext2D; done: number }[] = [];
+  let typeAtlas: Atlas | null = null;
+  let wall: { sheet: Atlas; g: CanvasRenderingContext2D; done: number } | null = null;
   const handCell = { w: 58, h: 52 };
+  let smallCell = { w: 0, h: 0, px: 1, scale: 1 };
   let partCell = { w: 0, h: 0 };
   let totalCell = { w: 0, h: 0 };
 
-  const sheet = (w: number, h: number) => {
+  // The settled pile as one picture, so a still page costs one copy a frame
+  let pile: Atlas;
+  let pileCtx: CanvasRenderingContext2D;
+  let landing: Mark[] = []; // in the order they arrive
+  let landed = 0;
+  let popping: Mark[] = [];
+  // The broadsheet with every score in place, shown a column at a time
+  let filled: Atlas | null = null;
+
+  /**
+   * An offscreen sheet. `sprites` are copied from hundreds of times a frame, so
+   * they stay in main memory: copying out of a GPU canvas costs a flush each time.
+   */
+  const sheet = (w: number, h: number, scale = dpr, sprites = true) => {
     const c = document.createElement("canvas");
-    c.width = Math.ceil(w * dpr);
-    c.height = Math.ceil(h * dpr);
-    const g = c.getContext("2d")!;
-    g.scale(dpr, dpr);
+    c.width = Math.ceil(w * scale);
+    c.height = Math.ceil(h * scale);
+    const g = c.getContext("2d", { willReadFrequently: sprites })!;
+    g.scale(scale, scale);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
     return [c, g] as const;
   };
 
   // ── Sprites: 1,620 numbers a frame is only cheap as image copies ──────────
-  function buildHandAtlas() {
-    const [c, g] = sheet(handCell.w * 61, handCell.h * 12);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    [BLUE, RED, PALE].forEach((colour, ci) =>
+  function buildHandAtlases() {
+    bigHands = [BLUE, RED].map((colour) => {
+      const [c, g] = sheet(handCell.w * 61, handCell.h * 3);
+      g.fillStyle = colour;
       hands.forEach((family, hi) => {
         g.font = `${HAND_PX}px ${family}`;
-        g.fillStyle = colour;
-        for (let v = 0; v <= 60; v++) {
-          g.fillText(String(v), handCell.w * (v + 0.5), handCell.h * (ci * 3 + hi + 0.5));
-        }
-      }),
-    );
+        for (let v = 0; v <= 60; v++) g.fillText(String(v), handCell.w * (v + 0.5), handCell.h * (hi + 0.5));
+      });
+      return c;
+    });
+
     // Marks the header has added up: typed, on a violet tag
+    const [t, tg] = sheet(handCell.w * 61, handCell.h);
+    tg.font = `800 28px ${type}`;
     for (let v = 0; v <= 60; v++) {
       const x = handCell.w * (v + 0.5);
-      for (let hi = 0; hi < 3; hi++) {
-        const y = handCell.h * (9 + hi + 0.5);
-        g.fillStyle = VIOLET;
-        g.beginPath();
-        g.roundRect(x - 25, y - 19, 50, 38, 7);
-        g.fill();
-        g.font = `800 28px ${type}`;
-        g.fillStyle = WHITE;
-        g.fillText(String(v), x, y + 1);
+      const y = handCell.h * 0.5;
+      tg.fillStyle = VIOLET;
+      tg.beginPath();
+      tg.roundRect(x - 25, y - 19, 50, 38, 7);
+      tg.fill();
+      tg.fillStyle = WHITE;
+      tg.fillText(String(v), x, y + 1);
+    }
+    tags = t;
+
+    // These are only seen on the move, so they need not be sharper than 1.25x
+    const px = L.markPx * 1.05;
+    smallCell = { w: Math.ceil(px * 1.4), h: Math.ceil(px * 1.4), px, scale: Math.min(dpr, 1.25) };
+    smallHands = [];
+  }
+
+  /** One colour's page of tilted numbers, a row at a time. Finished here on first use if idle time has not got to it. */
+  function smallPage(ci: number, steps = Infinity) {
+    const { w, h, px, scale } = smallCell;
+    if (!smallHands[ci]) {
+      const [c, g] = sheet(w * 61, h * 3 * TILTS.length, scale);
+      smallHands[ci] = { c, g, done: 0 };
+    }
+    const page = smallHands[ci];
+    const { g } = page;
+    for (; steps > 0 && page.done < hands.length * TILTS.length; steps--) {
+      const row = page.done++;
+      const tilt = TILTS[row % TILTS.length];
+      const cos = Math.cos(tilt) * scale;
+      const sin = Math.sin(tilt) * scale;
+      g.fillStyle = [BLUE, RED, PALE][ci];
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      g.font = `${px}px ${hands[Math.floor(row / TILTS.length)]}`;
+      for (let v = 0; v <= 60; v++) {
+        g.setTransform(cos, sin, -sin, cos, w * (v + 0.5) * scale, h * (row + 0.5) * scale);
+        g.fillText(String(v), 0, 0);
       }
     }
-    handAtlas = c;
+    return page.c;
+  }
+  /** Do one small piece of the work later scenes need. False once there is nothing left. */
+  function prepare() {
+    const next = [0, 1, 2].find((ci) => (smallHands[ci]?.done ?? 0) < hands.length * TILTS.length);
+    if (next !== undefined) smallPage(next, 1);
+    else if (!typeAtlas) buildTypeAtlas();
+    else if (!filled) buildFilled();
+    else return false;
+    return true;
+  }
+  function buildFilled() {
+    const { grid } = L;
+    const [c, g] = sheet(L.W, L.H, dpr, false);
+    const typed = typeAtlas ?? buildTypeAtlas();
+    for (const m of marks) {
+      stamp(g, typed, m.value * partCell.w, 0, partCell, dpr,
+        grid.x + grid.nameW + (m.j * PARTS + m.k + 0.5) * grid.col, grid.y + grid.head + (m.s + 0.5) * grid.row, 1, 1);
+    }
+    return (filled = c);
   }
 
   function buildTypeAtlas() {
-    partCell = { w: Math.ceil(L.partPx * 2.4), h: Math.ceil(L.partPx * 1.5) };
-    totalCell = { w: Math.ceil(L.totalPx * 2.6), h: Math.ceil(L.totalPx * 1.5) };
     const [c, g] = sheet(totalCell.w * 101, partCell.h + totalCell.h);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
     for (let v = 0; v <= 100; v++) {
       g.font = `600 ${L.partPx}px ${type}`;
       g.fillStyle = PALE;
@@ -133,24 +202,43 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
       g.fillStyle = WHITE;
       g.fillText(String(v), totalCell.w * (v + 0.5), partCell.h + totalCell.h / 2);
     }
-    typeAtlas = c;
+    return (typeAtlas = c);
   }
 
-  function blit(img: HTMLCanvasElement, sx: number, sy: number, sw: number, sh: number, x: number, y: number, scale: number, rot: number, alpha: number) {
+  /** Copy one cell, turned. Leaves the transform changed: call `reset` after. */
+  function blit(g: CanvasRenderingContext2D, img: Atlas, sx: number, sy: number, cell: { w: number; h: number }, x: number, y: number, scale: number, rot: number, alpha: number) {
     const c = Math.cos(rot) * scale * dpr;
     const s = Math.sin(rot) * scale * dpr;
-    ctx.setTransform(c, s, -s, c, x * dpr, y * dpr);
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(img, sx * dpr, sy * dpr, sw * dpr, sh * dpr, -sw / 2, -sh / 2, sw, sh);
+    g.setTransform(c, s, -s, c, x * dpr, y * dpr);
+    g.globalAlpha = alpha;
+    g.drawImage(img, sx * dpr, sy * dpr, cell.w * dpr, cell.h * dpr, -cell.w / 2, -cell.h / 2, cell.w, cell.h);
+  }
+  /** Copy one cell upright, several times cheaper than `blit`. Expects `reset`'s transform. */
+  function stamp(g: CanvasRenderingContext2D, img: Atlas, sx: number, sy: number, cell: { w: number; h: number }, res: number, x: number, y: number, scale: number, alpha: number) {
+    const w = cell.w * scale;
+    const h = cell.h * scale;
+    g.globalAlpha = alpha;
+    g.drawImage(img, sx * res, sy * res, cell.w * res, cell.h * res, x - w / 2, y - h / 2, w, h);
   }
   const reset = () => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
   };
 
+  /** One mark of the pile in full quality; violet once the header has added it up. */
+  function drawMark(g: CanvasRenderingContext2D, m: Mark, x: number, y: number, size: number, alpha: number, now: number) {
+    if (m.added) {
+      const since = clamp((now - m.added) / POP);
+      blit(g, tags, m.value * handCell.w, 0, handCell, x, y, (Math.max(size, L.markPx) * (1.12 + 1.5 * (1 - since) ** 3)) / HAND_PX, m.rot * 0.25, alpha);
+    } else {
+      blit(g, bigHands[m.red], m.value * handCell.w, m.hand * handCell.h, handCell, x, y, size / HAND_PX, m.rot, alpha);
+    }
+  }
+
   // ── Layout ────────────────────────────────────────────────────────────────
-  function layout(W: number, H: number, top: number, avoid: Box[]) {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+  /** `sharpness` caps the pixels per CSS pixel. */
+  function layout(W: number, H: number, top: number, avoid: Box[], sharpness: number) {
+    dpr = Math.min(window.devicePixelRatio || 1, sharpness);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     const narrow = W < 820 || W / H < 1.05;
@@ -194,10 +282,19 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
     };
 
     scatter(avoid, top);
-    buildHandAtlas();
-    buildTypeAtlas();
-    wallAtlas = null;
+    buildHandAtlases();
+    partCell = { w: Math.ceil(L.partPx * 2.4), h: Math.ceil(L.partPx * 1.5) };
+    totalCell = { w: Math.ceil(L.totalPx * 2.6), h: Math.ceil(L.totalPx * 1.5) };
+    typeAtlas = null;
+    wall = null;
+    filled = null;
+    [pile, pileCtx] = sheet(W, H, dpr, false);
+    landing = marks.filter((m) => !isFocal(m)).sort((a, b) => a.order - b.order);
+    landed = 0;
+    popping = [];
   }
+
+  const isFocal = (m: Mark) => m.s === AMINA && m.j === 0;
 
   /** Fill every free patch of the page with marks, leaving the words legible. */
   function scatter(avoid: Box[], top: number) {
@@ -234,12 +331,13 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
       for (let j = 0; j < SUBJECTS.length; j++) {
         for (let k = 0; k < PARTS; k++) {
           const [x, y] = spots[n % Math.max(1, spots.length)] ?? [W * rand(), H * rand()];
+          const tilt = Math.floor(rand() * TILTS.length);
           marks.push({
-            s, j, k, value: CLASS[s].scores[j][k],
+            s, j, k, tilt, value: CLASS[s].scores[j][k],
             // each subject teacher has a hand of their own
             hand: j % 3, red: rand() < 0.42 ? 1 : 0,
             x: x + (rand() - 0.5) * cell * 0.55, y: y + (rand() - 0.5) * cell * 0.45,
-            rot: (rand() - 0.5) * 0.7, size: L.markPx * (0.82 + rand() * 0.5),
+            rot: TILTS[tilt], size: L.markPx * (0.82 + rand() * 0.5),
             order: rand(), jitter: rand(), added: 0,
           });
           n++;
@@ -397,21 +495,96 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
     y: L.wall.y + Math.floor(rank / L.wall.cols) * L.wall.dy + (L.wall.dy - L.wall.w * CARD_RATIO) / 2,
   });
 
-  function buildWall() {
+  /** Draws the class set of cards, `n` at a time so no single frame has to do them all. */
+  function buildWall(n: number) {
     const w = L.wall.w;
     const h = w * CARD_RATIO;
-    const [c, g] = sheet(w * STUDENTS, h);
-    CLASS.forEach((st, s) => {
-      g.fillStyle = WHITE;
-      g.fillRect(st.rank * w, 0, w, h);
-      drawCard(g, st.rank * w, 0, w, s, true);
-    });
-    wallAtlas = c;
+    if (!wall) {
+      const [c, g] = sheet(w * STUDENTS, h);
+      wall = { sheet: c, g, done: 0 };
+    }
+    for (; n > 0 && wall.done < STUDENTS; n--) {
+      const s = wall.done++;
+      wall.g.fillStyle = WHITE;
+      wall.g.fillRect(CLASS[s].rank * w, 0, w, h);
+      drawCard(wall.g, CLASS[s].rank * w, 0, w, s, true);
+    }
   }
 
   // ── Frame ─────────────────────────────────────────────────────────────────
-  /** `intro` runs 0 to 1 once after load; `hand` is the pointer, if any. */
-  function draw(p: number, intro: number, pointer: { x: number; y: number; force: number }, now: number) {
+  /** The pile before the ruler crosses it: a stored picture plus whatever is moving. */
+  function drawPile(cam: { x: number; y: number }, zoom: number, crowd: number, intro: number, pointer: Pointer, now: number, moving: boolean) {
+    const { W, H, focus } = L;
+    const shown = intro * 1.35;
+    const arrived = (m: Mark) => clamp((shown - m.order) / 0.35);
+    const at = (m: Mark) => [cam.x + (m.x - focus.x) * zoom, cam.y + (m.y - focus.y) * zoom] as const;
+
+    while (landed < landing.length && arrived(landing[landed]) >= 1) {
+      const m = landing[landed++];
+      drawMark(pileCtx, m, m.x, m.y, m.size, 1, Infinity);
+    }
+    popping = popping.filter((m) => {
+      if (now - m.added < POP) return true;
+      drawMark(pileCtx, m, m.x, m.y, m.size, 1, now);
+      return false;
+    });
+    if (crowd < 0.01) return;
+
+    if (zoom < 1.02 || (moving && zoom < SOFT_ZOOM)) {
+      ctx.setTransform(zoom * dpr, 0, 0, zoom * dpr, (cam.x - focus.x * zoom) * dpr, (cam.y - focus.y * zoom) * dpr);
+      ctx.globalAlpha = crowd;
+      ctx.drawImage(pile, 0, 0, W, H);
+    } else {
+      for (let i = 0; i < landed; i++) {
+        const m = landing[i];
+        const [x, y] = at(m);
+        const r = m.size * zoom;
+        if (x > -r && x < W + r && y > -r && y < H + r) drawMark(ctx, m, x, y, r, crowd, Infinity);
+      }
+    }
+    for (let i = landed; i < landing.length; i++) {
+      const m = landing[i];
+      const t = arrived(m);
+      if (t <= 0) break; // sorted, so nothing later has started either
+      const [x, y] = at(m);
+      drawMark(ctx, m, x, y, m.size * zoom * (1.5 - 0.5 * t), t * crowd, now);
+    }
+    for (const m of popping) drawMark(ctx, m, ...at(m), m.size * zoom, crowd, now);
+
+    // Marks shy away from the pointer: repaint only the patch around it
+    if (pointer.force > 0) {
+      const reach = 130;
+      const box = reach + L.markPx;
+      reset();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pointer.x - box, pointer.y - box, box * 2, box * 2);
+      ctx.clip();
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(pointer.x - box, pointer.y - box, box * 2, box * 2);
+      for (const m of landing) {
+        const t = arrived(m);
+        if (t <= 0) break;
+        let [x, y] = at(m);
+        const dx = x - pointer.x;
+        const dy = y - pointer.y;
+        const pad = box + m.size * 1.5;
+        if (Math.abs(dx) > pad || Math.abs(dy) > pad) continue;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d < reach) {
+          const push = (1 - d / reach) ** 2 * 62 * pointer.force;
+          x += (dx / d) * push;
+          y += (dy / d) * push;
+        }
+        drawMark(ctx, m, x, y, m.size * zoom * (1.5 - 0.5 * t), t * crowd, now);
+      }
+      ctx.restore();
+    }
+    reset();
+  }
+
+  /** `intro` runs 0 to 1 once after load; `moving` is false on the frame a scroll comes to rest. */
+  function draw(p: number, intro: number, pointer: Pointer, now: number, moving: boolean) {
     const { W, H, grid } = L;
     reset();
     ctx.fillStyle = PAPER;
@@ -504,42 +677,39 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
     const step = L.sum.px * 0.86;
     const camX = lerp(L.focus.x, L.sum.x, z);
     const camY = lerp(L.focus.y, L.sum.y + step * 2, z);
-    const shown = intro * 1.35;
+    // Columns the ruler has cleared are finished: copy them, and skip their marks
+    let cleared = 0;
+    if (edge > 0 && p < 4.5) {
+      while (cleared < SUBJECTS.length * PARTS && edge >= gridX(0, cleared) + band) cleared++;
+      if (cleared) {
+        const all = filled ?? buildFilled();
+        const x = Math.round((grid.x + grid.nameW) * dpr);
+        const w = Math.round(cleared * grid.col * dpr);
+        ctx.drawImage(all, x, 0, w, all.height, x / dpr, 0, w / dpr, all.height / dpr);
+      }
+    }
+
+    if (edge <= 0) drawPile({ x: camX, y: camY }, zoom, crowd, intro, pointer, now, moving);
 
     if (rest > 0) {
+      const numbers = edge > 0 ? typeAtlas ?? buildTypeAtlas() : null;
       for (const m of marks) {
-        const focal = m.s === AMINA && m.j === 0;
+        const focal = isFocal(m);
         if (m.s === AMINA && lit > 0.5) continue;
-        const arrive = clamp((shown - m.order) / 0.35);
+        if (!focal && edge <= 0) continue; // already in the pile
+        if (m.j * PARTS + m.k < cleared) continue;
+        const arrive = focal ? clamp((intro * 1.35 - m.order) / 0.35) : 1;
         if (arrive <= 0) continue;
 
         let x = camX + (m.x - L.focus.x) * zoom;
         let y = camY + (m.y - L.focus.y) * zoom;
         let size = m.size * zoom * (1.5 - 0.5 * arrive);
-        let rot = m.rot;
         let alpha = arrive * (focal ? 1 : crowd);
-        if (m.added && !focal) {
-          const since = clamp((now - m.added) / 900);
-          size = Math.max(size, L.markPx) * (1.12 + 1.5 * (1 - since) ** 3);
-          rot *= 0.25;
-        }
-
-        if (pointer.force > 0 && !focal) {
-          const dx = x - pointer.x;
-          const dy = y - pointer.y;
-          const d = Math.hypot(dx, dy) || 1;
-          if (d < 130) {
-            const push = (1 - d / 130) ** 2 * 62 * pointer.force;
-            x += (dx / d) * push;
-            y += (dy / d) * push;
-            rot += push * 0.012 * (m.jitter - 0.5);
-          }
-        }
+        if (m.added && !focal) size = Math.max(size, L.markPx) * 1.12;
         if (focal) {
           x = lerp(x, L.sum.x, z);
           y = lerp(y, L.sum.y + step * m.k, z);
           size = lerp(m.size, L.sum.px * 1.15, z);
-          rot *= 1 - z;
         }
 
         let t = 0;
@@ -552,7 +722,6 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
             const c = smooth(p, 4.5 + m.j * 0.018, 4.85 + m.j * 0.018);
             x = lerp(x, lerp(gx, gridX(m.j, 1), c), t);
             y = lerp(y, rowY(m.s), t) - Math.sin(Math.PI * t) * H * 0.05 * (m.jitter - 0.3);
-            rot *= 1 - t;
             size = lerp(size, L.partPx * 1.3, t);
             alpha *= 1 - smooth(c, 0.45, 0.95);
           }
@@ -562,16 +731,21 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
 
         const typed = smooth(t, 0.35, 0.85);
         if (typed < 1) {
-          const colour = x < edge ? 2 : m.added ? 3 : m.red;
+          const fade = alpha * (1 - typed);
           if (focal && (m.k === 2 || z > 0.05)) {
-            reset();
-            ctx.globalAlpha = alpha * (1 - typed);
+            ctx.globalAlpha = fade;
             write(String(m.value), x, y, size, 1, m.k === 2 && z < 0.5 ? RED : BLUE, 0, "center");
+          } else if (edge <= 0) {
+            drawMark(ctx, m, x, y, size, fade, now); // Amina's other two, waiting in the pile
+            reset();
+          } else if (m.added && x >= edge) {
+            stamp(ctx, tags, m.value * handCell.w, 0, handCell, dpr, x, y, size / HAND_PX, fade);
           } else {
-            blit(handAtlas, m.value * handCell.w, (colour * 3 + (focal ? 0 : m.hand)) * handCell.h, handCell.w, handCell.h, x, y, size / HAND_PX, rot, alpha * (1 - typed));
+            const row = (focal ? 0 : m.hand) * TILTS.length + Math.round(lerp(m.tilt, TILTS.indexOf(0), t));
+            stamp(ctx, smallPage(x < edge ? 2 : m.red), m.value * smallCell.w, row * smallCell.h, smallCell, smallCell.scale, x, y, size / smallCell.px, fade);
           }
         }
-        if (typed > 0) blit(typeAtlas, m.value * partCell.w, 0, partCell.w, partCell.h, x, y, size / (L.partPx * 1.3), rot, alpha * typed);
+        if (typed > 0 && numbers) stamp(ctx, numbers, m.value * partCell.w, 0, partCell, dpr, x, y, size / (L.partPx * 1.3), alpha * typed);
       }
 
       // Totals
@@ -581,7 +755,7 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
           const y = rowY(s);
           for (let j = 0; j < SUBJECTS.length; j++) {
             const c = smooth(p, 4.68 + j * 0.018, 4.9 + j * 0.018);
-            if (c > 0) blit(typeAtlas, CLASS[s].totals[j] * totalCell.w, partCell.h, totalCell.w, totalCell.h, gridX(j, 1), y, 1.4 - 0.4 * c, 0, c * rest);
+            if (c > 0 && numbers) stamp(ctx, numbers, CLASS[s].totals[j] * totalCell.w, partCell.h, totalCell, dpr, gridX(j, 1), y, 1.4 - 0.4 * c, c * rest);
           }
         }
       }
@@ -597,9 +771,10 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
       ctx.fillRect(edge - 2, 0, 4, H);
     }
 
-    // The rest of the class set
+    // The rest of the class set, drawn ahead of time a card or two a frame
+    if (p > 5.3 && moving) buildWall(2);
     if (wallT > 0) {
-      if (!wallAtlas) buildWall();
+      buildWall(STUDENTS);
       const w = L.wall.w;
       const h = w * CARD_RATIO;
       for (const st of CLASS) {
@@ -608,7 +783,7 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
         if (t <= 0) continue;
         const at = slot(st.rank);
         ctx.globalAlpha = Math.min(1, t * 2);
-        ctx.drawImage(wallAtlas!, Math.round(st.rank * w * dpr), 0, Math.round(w * dpr), Math.round(h * dpr), at.x, at.y + (1 - t) * H * 0.3, w, h);
+        ctx.drawImage(wall!.sheet, Math.round(st.rank * w * dpr), 0, Math.round(w * dpr), Math.round(h * dpr), at.x, at.y + (1 - t) * H * 0.3, w, h);
       }
       reset();
     }
@@ -673,9 +848,26 @@ export function createStage(canvas: HTMLCanvasElement, hands: string[], type: st
     for (let k = 0; k < PARTS; k++) {
       const i = (s * SUBJECTS.length + j) * PARTS + k;
       added.set(i, now);
-      if (marks[i]) marks[i].added = now;
+      const m = marks[i];
+      if (!m) continue;
+      m.added = now;
+      if (!isFocal(m) && landing.indexOf(m) < landed) popping.push(m);
     }
   }
 
-  return { layout, draw, markAdded };
+  /** Repaint just the patches where marks are turning violet; the rest of the pile is as it was. */
+  function drawPops(p: number, now: number) {
+    if (!popping.length) return;
+    ctx.save();
+    ctx.beginPath();
+    for (const m of popping) {
+      const r = Math.max(m.size, L.markPx) * 2;
+      ctx.rect(m.x - r, m.y - r, r * 2, r * 2);
+    }
+    ctx.clip();
+    draw(p, 1, { x: 0, y: 0, force: 0 }, now, false);
+    ctx.restore();
+  }
+
+  return { layout, draw, drawPops, markAdded, prepare };
 }

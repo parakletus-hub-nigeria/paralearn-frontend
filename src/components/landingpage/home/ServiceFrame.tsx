@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import logo from "../../../../public/mainLogo.svg";
+import logo from "./logo.svg"; // public/mainLogo.svg with its picture recompressed
+import NoScrollbar from "./NoScrollbar";
 import type { Sketch } from "./sketches";
 import { clamp01, glide, place, between, shot, useZoom, type Rect } from "./useZoom";
 
@@ -28,6 +29,7 @@ export function ServiceNav({ name, home, onHome, links, signIn, go }: {
 
   return (
     <header ref={bar} className="pl-nav sv-nav" data-pl-nav="">
+      <NoScrollbar />
       <a className="pl-skip" href="#more">Skip the animation</a>
       <Link href={home} className="pl-logo" aria-label={`ParaLearn ${name}`} onClick={onHome}>
         <span><Image src={logo} alt="" fill priority sizes="180px" /></span>

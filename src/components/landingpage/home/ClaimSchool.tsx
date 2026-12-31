@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { glide, useZoom } from "./useZoom";
 
 /** Same rule the sign-up form uses to suggest an address: the initials. */
@@ -17,10 +17,11 @@ const TRAVEL = 1.15; // screens of scrolling from the whole wall to one card
 export default function ClaimSchool() {
   const [name, setName] = useState("");
   const address = initials(name);
+  const world = useRef<HTMLDivElement>(null);
   const root = useZoom<HTMLDivElement>((p, el, still) => {
     if (still) return;
     const t = glide(p / TRAVEL);
-    el.style.setProperty("--z", String(FAR * (1 / FAR) ** t));
+    world.current!.style.transform = `scale(${FAR * (1 / FAR) ** t})`;
     // Once it fills the screen the header gets out of the way
     const { top, bottom } = el.getBoundingClientRect();
     document.querySelector("[data-pl-nav]")?.toggleAttribute("data-away", t > 0.97 && top <= 0 && bottom > 80);
@@ -36,7 +37,7 @@ export default function ClaimSchool() {
   return (
     <div ref={root} className="pl-zoom">
     <div className="pl-zoom-view">
-    <div className="pl-world">
+    <div ref={world} className="pl-world">
     {WALL.map(([x, y]) => <i key={`${x}${y}`} aria-hidden="true" style={{ "--x": x, "--y": y } as React.CSSProperties} />)}
     <section className="pl-claim" onFocus={goIn}>
       <label htmlFor="pl-school"><h2>What is your school called?</h2></label>
