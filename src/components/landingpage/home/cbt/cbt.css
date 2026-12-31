@@ -1,0 +1,96 @@
+/* cbt.pln.ng: one long exam answer sheet, printed in pink and filled in with a pencil. */
+.sv-cbt {
+  --paper: #ffe9ec; --sheet: #fff6f7; --rule: #f6a9b8; --print: #ee6f8b; --ink: #2b2733; --soft: #584a5c; --pinkest: #b81545;
+  background: var(--paper);
+}
+.sv-cbt .pl-nav { background: var(--sheet); }
+
+.as { position: relative; height: calc(var(--screens) * 100svh); }
+.as-anchor { position: absolute; top: calc(var(--at) * 100svh); }
+.as-view { position: sticky; top: 0; height: 100svh; min-height: 480px; overflow: hidden; background: var(--paper); }
+.as-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.35s linear; }
+.as[data-ready] canvas { opacity: 1; }
+/* A printed panel on the sheet: the bubbles stop at its edge */
+.as-words {
+  position: absolute; left: var(--edge); top: var(--nav); bottom: 0; margin: auto 0; height: fit-content; width: min(37vw, 660px);
+  background: var(--sheet); border: 2px solid var(--print); padding: clamp(22px, 2.5vw, 44px);
+}
+.as-words + .as-words { opacity: 0; visibility: hidden; }
+.as-words h1 { font-size: min(4.7vw, 9.6svh, 88px); line-height: 0.96; }
+.as-words h2 { font-size: min(4.1vw, 8.6svh, 76px); line-height: 0.98; }
+.as-words p { margin-top: clamp(14px, 2.4svh, 24px); max-width: 27em; font-size: clamp(17px, 1.4vw, 22px); font-weight: 500; line-height: 1.46; }
+.as-words[data-at="laptop"], .as-words[data-at="lock"] { left: auto; right: var(--edge); }
+.as-words[data-at="score"] { top: auto; bottom: 26px; margin: 0; width: auto; right: var(--edge); display: grid; grid-template-columns: 1fr 1fr; gap: 4vw; align-items: center; }
+.as-words[data-at="score"] p { margin: 0; }
+.as-view[data-night] { color: #ffe6ea; background: #1c0f24; }
+.as-view[data-night] [data-at="laptop"] { background: #1c0f24; border-color: #7b4a74; }
+
+/* The code: one box for each character, as on the real form */
+.as-code { margin-top: clamp(16px, 3.2svh, 32px); --box: clamp(29px, 2.7vw, 42px); }
+.as-code label { display: block; font-weight: 700; }
+.as-code > div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.as-code input {
+  width: calc(var(--box) * 10 + 2px); height: calc(var(--box) * 1.24); border: 2px solid var(--ink); border-radius: 0; padding: 0 0 0 calc((var(--box) - 1ch) / 2);
+  background: repeating-linear-gradient(90deg, transparent 0 calc(var(--box) - 2px), var(--print) calc(var(--box) - 2px) var(--box)) 0 0 / auto #fffdfd;
+  color: var(--ink); font-family: var(--font-geist-mono), monospace; font-size: calc(var(--box) * 0.64); font-weight: 700; letter-spacing: calc(var(--box) - 1ch);
+}
+.as-code input[data-long] { background: #fffdfd; letter-spacing: 0; }
+.as-code input::placeholder { color: #9b6277; opacity: 1; font-weight: 500; }
+.sv-cbt .as-code input:focus { outline: 3px solid var(--violet); outline-offset: 2px; }
+.as-code .pl-button { border-radius: 0; font-weight: 700; line-height: calc(var(--box) * 1.24); }
+.as-code small { display: block; margin-top: 10px; font-size: 16px; font-weight: 500; color: var(--soft); }
+
+/* ── What you do: four options, all of them right ──────────────────────── */
+.as-jobs { padding: clamp(80px, 15vh, 160px) var(--edge); background: var(--sheet); border-top: 2px solid var(--print); scroll-margin-top: var(--nav); }
+.as-jobs h2 { font-size: clamp(40px, 7.4vw, 128px); line-height: 0.94; max-width: 9.6em; }
+.as-jobs ol { list-style: none; margin: clamp(40px, 8vh, 90px) 0 0; padding: 0; }
+.as-jobs li { display: grid; grid-template-columns: clamp(120px, 15vw, 236px) 1fr 1.25fr; gap: 4vw; align-items: center; padding: clamp(20px, 3.4vh, 36px) 0; border-top: 2px solid var(--print); }
+.as-jobs li svg { display: block; width: 100%; overflow: visible; }
+.as-jobs h3 { margin: 0; font-size: clamp(27px, 3.1vw, 52px); font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+.as-jobs li p { max-width: 32em; font-size: clamp(18px, 1.4vw, 21px); font-weight: 500; color: var(--soft); }
+.as-lead { fill: none; stroke: var(--ink); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1.1; }
+.as-jobs > p { padding-top: 34px; border-top: 2px solid var(--print); font-size: clamp(18px, 1.4vw, 21px); font-weight: 500; scroll-margin-top: 50vh; }
+.as-jobs > p a { color: var(--violet); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .as-lead { animation: as-shade linear both; animation-timeline: view(); animation-range: entry 60% cover 42%; }
+    @keyframes as-shade { from { stroke-dashoffset: 1.02; } to { stroke-dashoffset: 0; } }
+  }
+}
+
+/* ── Forty candidates ──────────────────────────────────────────────────── */
+.as-end { background: var(--pinkest); color: #fff3f5; padding: clamp(80px, 15vh, 170px) var(--edge); }
+.as-end h2 { font-size: clamp(42px, 7.6vw, 134px); line-height: 0.93; max-width: 9.5em; }
+.as-end > p { margin-top: 28px; max-width: 31em; font-size: clamp(18px, 1.5vw, 23px); font-weight: 500; }
+.as-end .pl-button { background: #fff3f5; color: var(--pinkest); }
+.as-end :focus-visible { outline-color: #fff3f5; }
+.as-row { display: grid; grid-template-columns: repeat(20, 1fr); gap: clamp(5px, 0.8vw, 14px); margin-bottom: clamp(36px, 7vh, 80px); }
+.as-row i { aspect-ratio: 1.5; border: 2px solid #ffb3c4; border-radius: 99px; }
+.as-row i::after { content: ""; display: block; height: 100%; border-radius: inherit; background: #fff3f5; }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .as-row { view-timeline: --row; }
+    .as-row i::after { animation: as-sit linear both; animation-timeline: --row; animation-range: cover calc(12% + var(--i) * 0.7%) cover calc(17% + var(--i) * 0.7%); }
+    @keyframes as-sit { from { opacity: 0; transform: scale(0.3); } }
+  }
+}
+@media (hover: hover) { .as-end .pl-button:hover { background: #ffd0da; } }
+
+@media (max-width: 819px), (max-aspect-ratio: 105/100) {
+  .as-words, .as-words[data-at] { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; margin: 0; padding: 16px 18px 18px; }
+  .as-words.as-first { top: calc(var(--nav) + 10px); bottom: auto; }
+  .as-words h1 { font-size: min(9.6vw, 5.2svh); }
+  .as-words h2 { font-size: min(8.6vw, 4.8svh); }
+  .as-words p { margin-top: 10px; font-size: min(17px, 2.3svh); line-height: 1.4; }
+  .as-words[data-at="score"] { display: block; } .as-words[data-at="score"] p { margin-top: 10px; }
+  .as-code { margin-top: 12px; --box: min(38px, calc((100vw - 66px) / 10)); }
+  .as-code > div { gap: 10px; }
+  .as-code .pl-button { line-height: 46px; flex: 1; }
+  .as-code small { font-size: 15px; margin-top: 8px; }
+  .as-jobs li { grid-template-columns: 92px 1fr; gap: 6px 20px; } .as-jobs li p { grid-column: 1 / -1; }
+  .as-row { grid-template-columns: repeat(10, 1fr); }
+}
+/* A laptop with its toolbars open leaves very little height */
+@media (min-width: 820px) and (min-aspect-ratio: 105/100) and (max-height: 620px) {
+  .as-words { padding: 16px 24px; } .as-code { margin-top: 10px; } .as-code small { display: none; } .as-first p { margin-top: 8px; }
+}
