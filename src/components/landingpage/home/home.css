@@ -118,34 +118,10 @@
 .pl-step h2 { font-size: clamp(30px, 3.5vw, 60px); }
 .pl-step p { margin-top: 24px; font-size: clamp(17px, 1.35vw, 21px); font-weight: 500; line-height: 1.5; max-width: 24em; }
 
-/* ── Claim ─────────────────────────────────────────────────────────────── */
-.pl-zoom { position: relative; height: 255svh; }
-.pl-zoom-view { position: sticky; top: 0; height: 100svh; overflow: hidden; background: var(--paper); }
-.pl-world { position: absolute; inset: 0; }
-/* Blank report cards: a violet head and ruled lines, the size of the screen */
-.pl-world > i {
-  position: absolute; inset: 0; transform: translate(calc(var(--x) * 107%), calc(var(--y) * 111%)); border: 6px solid var(--rule);
-  background: linear-gradient(var(--pale) 19%, transparent 19%), repeating-linear-gradient(var(--sheet) 0 9%, var(--rule) 9% 9.7%);
-}
-.pl-claim {
-  position: absolute; inset: 0; background: var(--violet); color: var(--sheet); padding: 24px var(--edge);
-  display: flex; flex-direction: column; justify-content: center;
-}
+/* ── Shared ────────────────────────────────────────────────────────────── */
 .pl-nav { transition: transform 0.35s var(--out); }
 .pl-nav[data-away]:not(:focus-within) { transform: translateY(calc(-100% - 4px)); }
-.pl-claim h2 { font-size: clamp(28px, 2.9vw, 46px); }
-.pl-claim input {
-  display: block; width: 100%; margin-top: clamp(20px, 4vh, 44px); border: 0; border-bottom: 4px solid var(--sheet); border-radius: 0; background: none; color: inherit;
-  font: inherit; font-size: clamp(26px, 160vw / var(--len, 12), min(12vw, 158px)); font-weight: 800; letter-spacing: -0.055em; line-height: 1.15; padding: 0 0 0.06em; outline: none; caret-color: var(--pale);
-}
-.pl-claim input::placeholder { color: #a778e6; opacity: 1; }
-.pl-claim input:focus { outline: none; border-color: var(--pale); box-shadow: 0 5px 0 var(--pale); }
-.pl-claim .pl-actions { margin: 0; padding: 0; flex-wrap: wrap; gap: 12px 28px; }
-.pl-claim-foot { margin-top: 32px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px 48px; }
-.pl-claim-foot p { font-size: clamp(18px, 1.5vw, 23px); font-weight: 500; }
-.pl-claim .pl-button { background: var(--sheet); color: var(--violet); }
-.pl-claim :focus-visible, .pl-claim :focus-visible, .pl-cbt :focus-visible, .pl-footer :focus-visible { outline-color: var(--sheet); }
-@media (hover: hover) { .pl-claim .pl-button:hover { background: var(--pale); } }
+.pl-cbt :focus-visible, .pl-footer :focus-visible { outline-color: var(--sheet); }
 
 /* ── The numbers, regrouped ───────────────────────────────────────────── */
 .nm { position: relative; height: calc(var(--screens) * 100svh); }
@@ -197,6 +173,5 @@
 @media (min-width: 820px) and (max-width: 1240px) { .pl-work { visibility: hidden; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .pl-zoom { height: 100svh; }
   .pl-home *, .pl-home *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 }
